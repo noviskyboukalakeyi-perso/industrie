@@ -109,7 +109,15 @@ industrie/
 │   ├── mqtt_bridge.py            # Pont MQTT (scan → API → LED)
 │   └── mqtt_test_publish.py      # Test de publication MQTT
 ├── smart-warehouse-dashboard/    # Front-end Next.js
+├── start.sh                      # Démarre tout (Git Bash / Linux / macOS)
+├── stop.sh                       # Arrête les services (start.sh)
+├── start.ps1                     # Démarre tout (PowerShell)
+├── stop.ps1                      # Arrête les services (start.ps1)
+├── start.bat                     # Démarre tout (Windows, sans changer ExecutionPolicy)
+├── stop.bat                      # Arrête les services (start.bat)
 ├── test_scan.json                # Exemple de payload MQTT (tests)
+├── logs/                         # Logs générés par les scripts de démarrage
+├── .run/                         # PIDs des processus en cours
 ├── output/
 │   └── (résultats d'exécution)
 ├── .venv/                        # Environnement Python
@@ -196,6 +204,9 @@ Colonne | Description
 | `topics.py` | Définit les topics MQTT | — | Noms de topics standardisés |
 | `mqtt_bridge.py` | Relie scan MQTT → API → LED | `scanner/event` | `cases/<id>/cmd` |
 | `mqtt_test_publish.py` | Publie un scan test MQTT | `product_id`, `mode` | Message sur `scanner/event` |
+| `start.sh` / `stop.sh` | Démarre / arrête tout (Bash) | — | API + bridge + dashboard |
+| `start.ps1` / `stop.ps1` | Démarre / arrête tout (PowerShell) | — | API + bridge + dashboard |
+| `start.bat` / `stop.bat` | Démarre / arrête tout (Windows CMD) | — | Contourne `PSSecurityException` |
 
 ## 🔧 Configuration technique
 
@@ -262,7 +273,69 @@ Si ce fichier n'existe pas, l'API locale `http://127.0.0.1:8000` est utilisée p
 
 ---
 
-### Étape 1 — Lancer les 4 services (ordre recommandé)
+### Démarrage rapide — une seule commande (recommandé)
+
+Les scripts `start.*` lancent automatiquement **API + bridge MQTT + dashboard**.
+
+| Méthode | Commande | Quand l'utiliser |
+|---------|----------|------------------|
+| **Windows CMD** (le plus simple) | `start.bat` | PowerShell bloque les scripts |
+| PowerShell (avec bypass) | `powershell -ExecutionPolicy Bypass -File .\start.ps1` | Si `.\start.ps1` est refusé |
+| PowerShell (si autorisé) | `.\start.ps1` | Après `Set-ExecutionPolicy RemoteSigned` |
+| Git Bash / WSL | `./start.sh` | Linux-like sur Windows |
+| Arrêt (CMD) | `stop.bat` | — |
+| Arrêt (PowerShell) | `powershell -ExecutionPolicy Bypass -File .\stop.ps1` | — |
+
+#### Exemple Windows (recommandé sur ton PC)
+
+```powershell
+cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
+start.bat
+```
+
+Arrêter :
+
+```powershell
+stop.bat
+```
+
+#### Ce qui démarre
+
+| Service | URL | Fichier log |
+|---------|-----|-------------|
+| API FastAPI | http://127.0.0.1:8000/health | `logs/api.log` |
+| Bridge MQTT | Mosquitto `127.0.0.1:1883` | `logs/bridge.log` |
+| Dashboard | http://localhost:3000 | `logs/frontend.log` |
+
+Les PIDs sont enregistrés dans `.run/pids`.
+
+> **Mosquitto** doit déjà être démarré (service Windows). Les scripts ne lancent pas le broker.
+
+#### Erreur `PSSecurityException` sur `.\start.ps1`
+
+Windows bloque l'exécution des fichiers `.ps1` par défaut. **3 solutions** :
+
+1. **Utiliser `start.bat`** (recommandé, aucune config) :
+   ```powershell
+   start.bat
+   ```
+
+2. **Bypass ponctuel** (principale) :
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\start.ps1
+   ```
+
+3. **Autoriser une fois pour ton utilisateur** (PowerShell admin optionnel) :
+   ```powershell
+   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+   ```
+   Puis `.\start.ps1` fonctionnera directement.
+
+Même logique pour `npm` : préférer `npm.cmd` si `npm` est bloqué.
+
+---
+
+### Étape 1 — Lancer les services manuellement (alternative)
 
 Ouvre **4 terminaux PowerShell séparés** et laisse chacun tourner.
 
@@ -322,9 +395,9 @@ cd "C:\Program Files\mosquitto"
 ### Étape 2 — Utiliser le dashboard
 
 1. Ouvre **http://localhost:3000**
-2. Dans la sidebar, saisis un `product_id` réel (ex. `laptop_001`, `phone_002`, `watch_003`)
-3. Clique sur **Scan Product** (simulation de scan, pas de vrai QR)
-4. Choisis aussi un produit dans la liste déroulante des modes Put/Pick
+2. Le mode par défaut est **Pick-to-Light** (récupération de pièces)
+3. Dans la sidebar, saisis un `product_id` réel (ex. `laptop_001`) — pas de vrai scan QR
+4. Clique sur **Scan Product** ou choisis un produit dans la liste déroulante
 5. Vérifie que la **case affichée** correspond à la base (ex. `laptop_001` → `B1`)
 
 Exemples réels en base :
@@ -343,7 +416,7 @@ Dans un **nouveau terminal** (avec API + bridge déjà actifs) :
 
 ```powershell
 cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
-python scripts\mqtt_test_publish.py laptop_001 put_to_light
+python scripts\mqtt_test_publish.py laptop_001 pick_to_light
 ```
 
 Résultat attendu :
@@ -351,17 +424,17 @@ Résultat attendu :
 - **Bridge** : `[ROUTE] product_id=laptop_001 ... -> case=B1 ...`
 - **mosquitto_sub** : message JSON sur `industrie/warehouse/cases/B1/cmd`
 
-Test pick-to-light :
+Test put-to-light (optionnel) :
 
 ```powershell
-python scripts\mqtt_test_publish.py laptop_001 pick_to_light
+python scripts\mqtt_test_publish.py laptop_001 put_to_light
 ```
 
-Alternative avec Mosquitto (PowerShell, guillemets simples pour le JSON) :
+Alternative Mosquitto (guillemets simples) :
 
 ```powershell
 cd "C:\Program Files\mosquitto"
-.\mosquitto_pub.exe -h 127.0.0.1 -p 1883 -t "industrie/warehouse/scanner/event" -m '{"product_id":"laptop_001","mode":"put_to_light"}'
+.\mosquitto_pub.exe -h 127.0.0.1 -p 1883 -t "industrie/warehouse/scanner/event" -m '{"product_id":"laptop_001","mode":"pick_to_light"}'
 ```
 
 ---
@@ -402,17 +475,30 @@ Arduino/ESP32 (à venir)
 | JSON invalide dans le bridge | Guillemets PowerShell | Utiliser `mqtt_test_publish.py` ou `-m '{"product_id":"..."}'` |
 | Bridge reconnecte en boucle | Plusieurs bridges lancés | `Ctrl+C` partout, relancer un seul bridge |
 | Front vide / erreur API | API non démarrée | Lancer le Terminal 1 avant le dashboard |
-| `npm` bloqué par PowerShell | Politique d'exécution | Utiliser `npm.cmd install` et `npm.cmd run dev` |
+| `npm` bloqué par PowerShell | Politique d'exécution | Utiliser `npm.cmd` ou `start.bat` |
+| `.\start.ps1` bloqué (`PSSecurityException`) | Scripts PowerShell désactivés | Utiliser `start.bat` ou `-ExecutionPolicy Bypass` |
+| `Services déjà lancés` | Script relancé sans arrêt | `stop.bat` puis `start.bat` |
 
 ---
 
 ### Arrêter l'application
 
-Dans chaque terminal actif : `Ctrl + C`
+**Avec les scripts :**
+
+```powershell
+stop.bat
+```
+
+**Manuellement :** `Ctrl + C` dans chaque terminal actif.
 
 Ordre conseillé : front-end → bridge → API → mosquitto_sub
 
 ## 📋 Historique des mises à jour
+
+**v1.3** (14/06/2026)
+- ✅ Scripts `start.sh`, `start.ps1`, `start.bat` (+ `stop.*`)
+- ✅ Contournement `PSSecurityException` documenté (`start.bat`)
+- ✅ Mode Pick-to-Light par défaut dans le dashboard
 
 **v1.2** (14/06/2026)
 - ✅ Guide de démarrage complet (API + MQTT + front-end)
