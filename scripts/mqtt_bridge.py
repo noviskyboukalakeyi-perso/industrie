@@ -33,7 +33,9 @@ TOPICS = MqttTopics()
 
 def _safe_json_loads(payload: bytes) -> dict[str, Any] | None:
     try:
-        decoded = payload.decode("utf-8", errors="replace")
+        decoded = payload.decode("utf-8-sig", errors="replace").strip()
+        if not decoded:
+            return None
         data = json.loads(decoded)
         if not isinstance(data, dict):
             return None
@@ -92,7 +94,9 @@ def on_message(client: mqtt.Client, _userdata: Any, message: mqtt.MQTTMessage) -
     topic = message.topic
     payload = _safe_json_loads(message.payload)
     if payload is None:
-        print(f"[WARN] Payload JSON invalide sur {topic}")
+        raw = message.payload.decode("utf-8", errors="replace")
+        preview = raw if len(raw) <= 120 else raw[:120] + "..."
+        print(f"[WARN] Payload JSON invalide sur {topic} | brut={preview!r}")
         return
 
     if topic == TOPICS.scanner_event():

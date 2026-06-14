@@ -64,17 +64,20 @@ Ce projet implémente un système complet de gestion d'articles en entrepôt uti
    - `scripts/sqlite_migration.py` : crée la DB SQLite et charge les données
    - `scripts/warehouse_api.py` : expose l’API de gestion des produits et des cases
 
-### Phase 3 : Système Arduino/LED (🔄 À faire)
+### Phase 3 : Communication MQTT + Arduino/LED (🔄 En cours)
 
-1. Interface utilisateur (QR scan / input texte)
-2. Communication Arduino
-3. Feedback LED en temps réel
+1. **MQTT (Mosquitto local)** : topics définis dans `scripts/topics.py`
+2. **Bridge logiciel** : `scripts/mqtt_bridge.py` relie le scan produit aux commandes LED
+3. **Interface utilisateur** : saisie manuelle du `product_id` (simulation de scan QR)
+4. **Arduino/ESP32** : à brancher sur les topics `cases/<id>/cmd` et `cases/<id>/state`
 
-## 🔌 Lien front-end / back-end
+## 🔌 Lien front-end / back-end / MQTT
 
-- Le front-end `smart-warehouse-dashboard` utilise maintenant l'API FastAPI pour charger les données produits.
-- Les composants `PutToLightMode` et `PickToLightMode` consomment `GET /products`.
-- Les identifiants utilisés sont `product_id` et `case_id` tels que stockés dans SQLite.
+- Le front-end `smart-warehouse-dashboard` charge les produits via l'API FastAPI (`GET /products`).
+- Les composants `PutToLightMode` et `PickToLightMode` affichent le `case_id` réel depuis SQLite.
+- La saisie manuelle du `product_id` se fait dans la sidebar (ex. `laptop_001`).
+- Le bridge MQTT écoute `industrie/warehouse/scanner/event`, interroge l'API, puis publie sur `industrie/warehouse/cases/<case_id>/cmd`.
+- Le front-end n'envoie pas encore directement les messages MQTT (tests via `mqtt_test_publish.py` ou Mosquitto).
 
 ## 📌 Remarques importantes
 
@@ -101,7 +104,12 @@ industrie/
 │   ├── extract_image_urls.py     # Scraping Flipkart
 │   ├── annotate_ids.py           # Assignation des IDs
 │   ├── sqlite_migration.py       # Migration vers SQLite
-│   └── warehouse_api.py          # API backend FastAPI
+│   ├── warehouse_api.py          # API backend FastAPI
+│   ├── topics.py                 # Convention des topics MQTT
+│   ├── mqtt_bridge.py            # Pont MQTT (scan → API → LED)
+│   └── mqtt_test_publish.py      # Test de publication MQTT
+├── smart-warehouse-dashboard/    # Front-end Next.js
+├── test_scan.json                # Exemple de payload MQTT (tests)
 ├── output/
 │   └── (résultats d'exécution)
 ├── .venv/                        # Environnement Python
@@ -162,11 +170,13 @@ Colonne | Description
 - [x] API REST FastAPI déployée
 - [x] Liaison front-end Next.js avec l'API
 
-### Phase 3 : Interface & Arduino
-- [ ] Interface web React/Vue pour scan QR
-- [ ] API Arduino pour LED feedback
-- [ ] Tests d'illumination des cases
-- [ ] Dashboard temps réel
+### Phase 3 : Interface & Arduino (EN COURS)
+- [x] Interface web Next.js (saisie manuelle `product_id`)
+- [x] Topics MQTT + bridge logiciel
+- [x] Tests Mosquitto locaux
+- [ ] Lier le front-end directement à MQTT (`scanner/event`)
+- [ ] Firmware Arduino/ESP32 (LED + remontée `state`)
+- [ ] Tests E2E complets (saisie → LED physique)
 
 ### Phase 4 : Production
 - [ ] Tests complets (E2E)
@@ -183,47 +193,239 @@ Colonne | Description
 | `annotate_ids.py` | Assigne `product_id` et `case_id` | Mix + images | `flipkart_310_mix_with_ids.csv` |
 | `sqlite_migration.py` | Importe dans SQLite | `flipkart_310_mix_with_ids.csv` | `flipkart_inventory.sqlite` |
 | `warehouse_api.py` | API REST backend | `flipkart_inventory.sqlite` | Service HTTP |
+| `topics.py` | Définit les topics MQTT | — | Noms de topics standardisés |
+| `mqtt_bridge.py` | Relie scan MQTT → API → LED | `scanner/event` | `cases/<id>/cmd` |
+| `mqtt_test_publish.py` | Publie un scan test MQTT | `product_id`, `mode` | Message sur `scanner/event` |
 
 ## 🔧 Configuration technique
 
-- **Python** : 3.13.0
-- **Packages** : pandas, requests, beautifulsoup4, urllib3, fastapi, uvicorn
-- **Encoding** : UTF-8 (attention aux caractères spéciaux Flipkart)
-- **Timeouts** : 5s connexion + 15s lecture
-- **Retry** : 3 tentatives avec backoff exponentiel
-- **Base de données** : SQLite local pour le développement
-- **API** : FastAPI (Python)
+- **Python** : 3.13+ (venv dans `.venv/`)
+- **Node.js** : 18+ (pour le front-end Next.js)
+- **Mosquitto** : broker MQTT local sur `127.0.0.1:1883`
+- **Packages Python** : pandas, requests, fastapi, uvicorn, paho-mqtt
+- **Base de données** : SQLite local (`data/flipkart_inventory.sqlite`)
+- **API** : FastAPI sur `http://127.0.0.1:8000`
+- **Front-end** : Next.js sur `http://localhost:3000`
 
-## 💻 Commandes utiles
+## 🚀 Guide de démarrage — lancer toute l'application
 
-### Lancer la migration SQLite
+### Prérequis
+
+1. **Python** avec l'environnement virtuel du projet
+2. **Node.js** + npm (pour le dashboard)
+3. **Mosquitto** installé et démarré sur le PC
+4. **PowerShell** (un terminal par service)
+
+Chemin du projet (adapter si besoin) :
+
+```text
+C:\Users\Lenovo\OneDrive\Bureau\industrie
+```
+
+---
+
+### Étape 0 — Installation (première fois uniquement)
+
+#### Python
 
 ```powershell
-cd c:\Users\pc\Desktop\industrie
+cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
+
+# Créer le venv si absent
+python -m venv .venv
+
+# Installer les dépendances backend + MQTT
+.\.venv\Scripts\python.exe -m pip install pandas requests fastapi uvicorn paho-mqtt
+
+# Créer la base SQLite (si elle n'existe pas encore)
 .\.venv\Scripts\python.exe scripts\sqlite_migration.py
 ```
 
-### Lancer l'API backend
+#### Front-end Next.js
 
 ```powershell
-cd c:\Users\pc\Desktop\industrie
-.\.venv\Scripts\uvicorn scripts.warehouse_api:app --reload
+cd "C:\Users\Lenovo\OneDrive\Bureau\industrie\smart-warehouse-dashboard"
+npm.cmd install
 ```
 
-### Tester l'API
+> **PowerShell Windows** : si `npm install` affiche une erreur `PSSecurityException`, utilise `npm.cmd` à la place de `npm` (même chose pour `npm.cmd run dev`).
+
+#### Configuration front-end (optionnel)
+
+Créer `smart-warehouse-dashboard/.env.local` :
+
+```env
+NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000
+```
+
+Si ce fichier n'existe pas, l'API locale `http://127.0.0.1:8000` est utilisée par défaut.
+
+---
+
+### Étape 1 — Lancer les 4 services (ordre recommandé)
+
+Ouvre **4 terminaux PowerShell séparés** et laisse chacun tourner.
+
+#### Terminal 1 — API FastAPI (backend + base de données)
+
+```powershell
+cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
+.\.venv\Scripts\uvicorn.exe scripts.warehouse_api:app --reload
+```
+
+Vérification :
 
 ```powershell
 curl http://127.0.0.1:8000/health
-curl http://127.0.0.1:8000/products
 curl http://127.0.0.1:8000/products/laptop_001
-curl http://127.0.0.1:8000/cases/A1/products
 ```
 
+Résultat attendu pour `laptop_001` : `"case_id":"B1"`.
+
+#### Terminal 2 — Bridge MQTT (logiciel ↔ physique)
+
+```powershell
+cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
+python scripts\mqtt_bridge.py
+```
+
+Messages attendus (une seule fois, sans boucle) :
+
+```text
+[BRIDGE] Pret. CTRL+C pour arreter.
+[MQTT] Connecte a 127.0.0.1:1883
+[MQTT] Abonne a: industrie/warehouse/scanner/event
+```
+
+#### Terminal 3 — Front-end (dashboard)
+
+```powershell
+cd "C:\Users\Lenovo\OneDrive\Bureau\industrie\smart-warehouse-dashboard"
+npm.cmd run dev
+```
+
+Ouvre ensuite dans le navigateur : **http://localhost:3000**
+
+#### Terminal 4 — Mosquitto (tests MQTT, optionnel)
+
+Pour observer les commandes LED envoyées aux cases :
+
+```powershell
+cd "C:\Program Files\mosquitto"
+.\mosquitto_sub.exe -h 127.0.0.1 -p 1883 -t "industrie/warehouse/cases/+/cmd" -v
+```
+
+> `mosquitto_sub` reste en attente tant qu'aucun message n'est publié : c'est normal.
+
+---
+
+### Étape 2 — Utiliser le dashboard
+
+1. Ouvre **http://localhost:3000**
+2. Dans la sidebar, saisis un `product_id` réel (ex. `laptop_001`, `phone_002`, `watch_003`)
+3. Clique sur **Scan Product** (simulation de scan, pas de vrai QR)
+4. Choisis aussi un produit dans la liste déroulante des modes Put/Pick
+5. Vérifie que la **case affichée** correspond à la base (ex. `laptop_001` → `B1`)
+
+Exemples réels en base :
+
+| product_id   | case_id |
+|--------------|---------|
+| `laptop_001` | `B1`    |
+| `phone_002`  | `A1`    |
+| `watch_003`  | `C1`    |
+
+---
+
+### Étape 3 — Tester le flux MQTT (scan → bridge → LED)
+
+Dans un **nouveau terminal** (avec API + bridge déjà actifs) :
+
+```powershell
+cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
+python scripts\mqtt_test_publish.py laptop_001 put_to_light
+```
+
+Résultat attendu :
+
+- **Bridge** : `[ROUTE] product_id=laptop_001 ... -> case=B1 ...`
+- **mosquitto_sub** : message JSON sur `industrie/warehouse/cases/B1/cmd`
+
+Test pick-to-light :
+
+```powershell
+python scripts\mqtt_test_publish.py laptop_001 pick_to_light
+```
+
+Alternative avec Mosquitto (PowerShell, guillemets simples pour le JSON) :
+
+```powershell
+cd "C:\Program Files\mosquitto"
+.\mosquitto_pub.exe -h 127.0.0.1 -p 1883 -t "industrie/warehouse/scanner/event" -m '{"product_id":"laptop_001","mode":"put_to_light"}'
+```
+
+---
+
+### Schéma global
+
+```text
+Dashboard (localhost:3000)
+    │  GET /products, GET /products/{id}
+    ▼
+API FastAPI (127.0.0.1:8000)
+    │  lit/écrit
+    ▼
+SQLite (flipkart_inventory.sqlite)
+
+Test scan MQTT (mqtt_test_publish.py)
+    │  publie scanner/event
+    ▼
+Bridge MQTT (mqtt_bridge.py)
+    │  GET /products/{id} → case_id
+    │  publie cases/<case_id>/cmd
+    ▼
+Mosquitto (127.0.0.1:1883)
+    │
+    ▼
+Arduino/ESP32 (à venir)
+```
+
+---
+
+### Dépannage rapide
+
+| Problème | Cause probable | Solution |
+|----------|----------------|----------|
+| `uvicorn` introuvable | Pas installé dans `.venv` | `.\.venv\Scripts\python.exe -m pip install uvicorn fastapi` |
+| Base introuvable | SQLite non créée | `.\.venv\Scripts\python.exe scripts\sqlite_migration.py` |
+| `mosquitto_sub` introuvable | Pas dans le PATH | Utiliser `C:\Program Files\mosquitto\mosquitto_sub.exe` |
+| JSON invalide dans le bridge | Guillemets PowerShell | Utiliser `mqtt_test_publish.py` ou `-m '{"product_id":"..."}'` |
+| Bridge reconnecte en boucle | Plusieurs bridges lancés | `Ctrl+C` partout, relancer un seul bridge |
+| Front vide / erreur API | API non démarrée | Lancer le Terminal 1 avant le dashboard |
+| `npm` bloqué par PowerShell | Politique d'exécution | Utiliser `npm.cmd install` et `npm.cmd run dev` |
+
+---
+
+### Arrêter l'application
+
+Dans chaque terminal actif : `Ctrl + C`
+
+Ordre conseillé : front-end → bridge → API → mosquitto_sub
+
 ## 📋 Historique des mises à jour
+
+**v1.2** (14/06/2026)
+- ✅ Guide de démarrage complet (API + MQTT + front-end)
+- ✅ Scripts MQTT (`topics.py`, `mqtt_bridge.py`, `mqtt_test_publish.py`)
+- ✅ Documentation des tests Mosquitto et dépannage
+
+**v1.1** (06/2026)
+- ✅ Base SQLite + API FastAPI opérationnelles
+- ✅ Dashboard Next.js connecté à l'API
+- ✅ Communication MQTT locale via Mosquitto
 
 **v1.0** (23/05/2026)
 - ✅ Dataset mélangé (310 articles)
 - ✅ Extraction URLs images
 - ✅ Système d'assignation case (A-C, 1-3)
 - ✅ Organisation du dossier
-- 🔄 Phase DB : À commencer
