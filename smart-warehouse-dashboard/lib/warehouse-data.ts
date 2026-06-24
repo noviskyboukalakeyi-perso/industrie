@@ -50,6 +50,45 @@ export async function assignProduct(productId: string, caseId: string): Promise<
   return handleFetchResponse(response)
 }
 
+export interface HardwareStatus {
+  controller: string
+  connection: string
+  ip_address: string
+  status: string
+  mock_mode: boolean
+}
+
+export async function fetchHardwareStatus(): Promise<HardwareStatus> {
+  const response = await fetch(`${API_BASE}/hardware/status`, { cache: 'no-store' })
+  return handleFetchResponse(response)
+}
+
+export async function activateLed(productId: string, mode: 'put' | 'pick'): Promise<{ status: string; case_id: string; color: string; action: string; esp32_ip: string; mock: boolean }> {
+  const response = await fetch(`${API_BASE}/products/${productId}/activate?mode=${mode}`, {
+    method: 'POST'
+  })
+  return handleFetchResponse(response)
+}
+
+export interface SystemConfig {
+  esp32_ip: string
+  mock_esp32: boolean
+}
+
+export async function fetchSystemConfig(): Promise<SystemConfig> {
+  const response = await fetch(`${API_BASE}/config`, { cache: 'no-store' })
+  return handleFetchResponse(response)
+}
+
+export async function updateSystemConfig(config: SystemConfig): Promise<any> {
+  const response = await fetch(`${API_BASE}/config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config)
+  })
+  return handleFetchResponse(response)
+}
+
 export function getRotationClassLabel(rotationClass: "A" | "B" | "C" | undefined): string {
   switch (rotationClass) {
     case "A": return "Top vendus"

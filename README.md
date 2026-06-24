@@ -1,517 +1,332 @@
-# Système de Gestion d'Entrepôt Intelligent avec Flipkart
+# Système de Gestion d'Entrepôt Intelligent (Industrie 4.0)
+## Version 2.0 : Architecture Sans Fil & NoSQL Orientée Performance
 
-## 📋 Vue d'ensemble
+Ce projet implémente un système complet d'assistance au tri logistique en entrepôt. Il s'appuie sur une double assistance : visuelle sur écran (tablette opérateur) et lumineuse sur étagère (Put-to-Light et Pick-to-Light).
 
-Ce projet implémente un système complet de gestion d'articles en entrepôt utilisant des données Flipkart (laptops, téléphones, montres intelligentes) avec identification par QR code et LED feedback en temps réel.
+Cette version 2.0 élimine toute liaison filaire entre l'opérateur et la zone de stockage grâce à un pilotage sans fil en Wi-Fi, et remplace le stockage rigide SQL par une base NoSQL flexible sous MongoDB.
 
-## 🎯 Architecture du système
+---
 
-### Phase 1 : Préparation des données (✅ Complétée)
+## 🎯 Architecture du Système v2.0
 
-1. **Collecte des données sources**
-   - `flipkart_laptops.csv` : 414 articles laptops
-   - `flipkart_mobiles.csv` : 504 articles téléphones
-   - `flipkart_smart_watch.csv` : 318 articles montres
-
-2. **Création du dataset mixte (310 articles)**
-   - Mélange aléatoire : 108 laptops, 124 téléphones, 78 montres
-   - Séparation des ratings et reviews
-   - Extraction des URLs d'images depuis Flipkart
-
-3. **Système de classification et d'assignation**
-   - **Product ID** : `laptop_001`, `phone_042`, `watch_007`
-   - **Case ID** : Identification des boîtes (A1-C3)
-   
-#### Logique de Case ID
-
-| Case | Laptops | Phones | Watches |
-|------|---------|--------|---------|
-| **A** | Top vendus | Top vendus | Top vendus |
-| **B** | Moyenne | Moyenne | Moyenne |
-| **C** | Moins vendus | Moins vendus | Moins vendus |
-
-**Colonne par type :**
-- Colonne 1 : Laptops
-- Colonne 2 : Téléphones
-- Colonne 3 : Montres
-
-
-### Phase 2 : Intégration Base de Données (✅ En cours)
-
-1. **Migration SQLite**
-   - Base SQLite créée : `data/flipkart_inventory.sqlite`
-   - Données importées depuis : `data/flipkart_310_mix_with_ids.csv`
-   - Tables créées : `products`, `cases`, `categories`, `assignments`
-   - Produits importés : 297
-   - Assignations créées : 297
-
-2. **API backend**
-   - Fichier API : `scripts/warehouse_api.py`
-   - Framework : FastAPI
-   - Front-end connecté : `smart-warehouse-dashboard` charge les produits via l'API
-   - Configuration front-end : `NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000`
-   - Endpoints disponibles :
-     - `GET /health`
-     - `GET /products`
-     - `GET /products/{product_id}`
-     - `GET /cases`
-     - `GET /cases/{case_id}`
-     - `GET /cases/{case_id}/products`
-     - `POST /assign`
-     - `GET /search?q=...`
-
-3. **Scripts de migration**
-   - `scripts/sqlite_migration.py` : crée la DB SQLite et charge les données
-   - `scripts/warehouse_api.py` : expose l’API de gestion des produits et des cases
-
-### Phase 3 : Communication MQTT + Arduino/LED (🔄 En cours)
-
-1. **MQTT (Mosquitto local)** : topics définis dans `scripts/topics.py`
-2. **Bridge logiciel** : `scripts/mqtt_bridge.py` relie le scan produit aux commandes LED
-3. **Interface utilisateur** : saisie manuelle du `product_id` (simulation de scan QR)
-4. **Arduino/ESP32** : à brancher sur les topics `cases/<id>/cmd` et `cases/<id>/state`
-
-## 🔌 Lien front-end / back-end / MQTT
-
-- Le front-end `smart-warehouse-dashboard` charge les produits via l'API FastAPI (`GET /products`).
-- Les composants `PutToLightMode` et `PickToLightMode` affichent le `case_id` réel depuis SQLite.
-- La saisie manuelle du `product_id` se fait dans la sidebar (ex. `laptop_001`).
-- Le bridge MQTT écoute `industrie/warehouse/scanner/event`, interroge l'API, puis publie sur `industrie/warehouse/cases/<case_id>/cmd`.
-- Le front-end n'envoie pas encore directement les messages MQTT (tests via `mqtt_test_publish.py` ou Mosquitto).
-
-## 📌 Remarques importantes
-
-- La base SQLite est locale et sert pour le développement rapide.
-- Le backend expose les produits, les cases et les assignations directement à l'UI.
-- Le prototype reste en mode développement avant d'intégrer le module Arduino.
-
-## 📁 Structure du projet
-
+```text
+[ Tablette Opérateur (Frontend Next.js 16 / React 19) ]
+                    │
+                    ▼ (Requêtes REST API)
+  [ Backend centralisé (FastAPI / Python) ] <───> [ Base MongoDB (NoSQL) ]
+                    │
+                    ▼ (Commandes Wi-Fi / Requêtes HTTP GET)
+[ Microcontrôleur ESP32 (Serveur Web WebServer) ] ───> [ Ruban LED Adressable (WS2812B) ]
 ```
+
+### 1. Stockage NoSQL Flexible (MongoDB)
+* **Pourquoi ?** Les 3 types de produits gérés (ordinateurs, smartphones, montres) possèdent des spécifications techniques (`details`) totalement hétérogènes. Une base SQL imposerait des tables de jointure complexes ou des colonnes vides.
+* **Solution :** Les produits sont stockés sous forme de documents JSON flexibles. Le champ `details` est conservé sous forme de liste de chaînes de caractères propre à chaque catégorie, directement exploitable par le frontend.
+
+### 2. Pilotage Sans Fil (ESP32 Wi-Fi)
+* **Pourquoi ?** L'Arduino Uno classique impose une liaison série par câble USB au PC, ce qui est incompatible avec la mobilité d'un opérateur équipé d'une tablette.
+* **Solution :** Une carte ESP32 se connecte au réseau Wi-Fi local et héberge un serveur web HTTP léger. Le backend FastAPI envoie ses commandes lumineuses sous forme de requêtes HTTP GET sans fil (ex: `http://192.168.1.50/allumer?case=A2&color=blue&action=on`).
+
+### 3. Centralisation Backend (FastAPI)
+* **Pourquoi ?** Pour servir de chef d'orchestre entre l'interface Next.js, la base MongoDB, et les requêtes HTTP vers l'ESP32.
+* **Solution :** L'API FastAPI centralise toute la logique métier. Le pont MQTT local (Mosquitto) a été supprimé pour simplifier l'infrastructure et réduire le temps de latence.
+
+---
+
+## 📁 Structure du Projet
+
+```text
 industrie/
 ├── data/
-│   ├── raw/              # Données brutes Flipkart
-│   │   ├── flipkart_laptops.csv
-│   │   ├── flipkart_mobiles.csv
-│   │   └── flipkart_smart_watch.csv
-│   ├── processed/        # Données traitées
-│   │   ├── flipkart_310_mix.csv
-│   │   ├── flipkart_310_mix_with_image_urls.csv
-│   │   └── flipkart_310_mix_with_ids.csv
-│   └── flipkart_inventory.sqlite  # Base SQLite
+│   ├── raw/                          # Données brutes Flipkart
+│   ├── processed/                    # Données Flipkart traitées
+│   └── flipkart_310_mix_with_ids.csv # Dataset source des 310 articles
+├── docs/
+│   ├── guide_technique.tex           # Guide technique (source LaTeX)
+│   └── guide_technique.pdf           # Guide technique compilé
 ├── scripts/
-│   ├── build_mix_dataset.py      # Mélange et préparation
-│   ├── extract_image_urls.py     # Scraping Flipkart
-│   ├── annotate_ids.py           # Assignation des IDs
-│   ├── sqlite_migration.py       # Migration vers SQLite
-│   ├── warehouse_api.py          # API backend FastAPI
-│   ├── topics.py                 # Convention des topics MQTT
-│   ├── mqtt_bridge.py            # Pont MQTT (scan → API → LED)
-│   └── mqtt_test_publish.py      # Test de publication MQTT
-├── smart-warehouse-dashboard/    # Front-end Next.js
-├── start.sh                      # Démarre tout (Git Bash / Linux / macOS)
-├── stop.sh                       # Arrête les services (start.sh)
-├── start.ps1                     # Démarre tout (PowerShell)
-├── stop.ps1                      # Arrête les services (start.ps1)
-├── start.bat                     # Démarre tout (Windows, sans changer ExecutionPolicy)
-├── stop.bat                      # Arrête les services (start.bat)
-├── test_scan.json                # Exemple de payload MQTT (tests)
-├── logs/                         # Logs générés par les scripts de démarrage
-├── .run/                         # PIDs des processus en cours
-├── output/
-│   └── (résultats d'exécution)
-├── .venv/                        # Environnement Python
-└── README.md                     # Ce fichier
-```
-
-## 🚀 Fichier de données final
-
-### `flipkart_310_mix_with_ids.csv`
-
-**Statut** : Disponible dans `data/` et utilisé pour la migration SQLite
-
-Colonne | Description
---------|-------------------------------------------
-`Name` | Nom du produit
-`Brand` | Marque
-`Selling Price` | Prix de vente
-`MRP` | Prix recommandé
-`Discount` | Remise en %
-`Ratings` | Note moyenne (étoiles)
-`No_of_ratings` | Nombre de ratings/reviews (texte brut)
-`num_ratings` | Nombre de ratings (numériquement)
-`num_reviews` | Nombre d'avis (numériquement)
-`Details` | Spécifications techniques
-`type` | Catégorie : `laptop`, `phone`, `watch`
-`image_url` | Lien vers l'image Flipkart (partiellement rempli)
-`product_id` | ID unique : `laptop_001`, `phone_042`, `watch_007`
-`case_id` | ID de case : `A1`, `B2`, `C3`, etc.
-
-### Exemple de row
-
-```json
-{
-  "Name": "HP Pavilion Aero...",
-  "Brand": "HP",
-  "Selling Price": 69990,
-  "MRP": 89992,
-  "Discount": "22% off",
-  "Ratings": 4.5,
-  "No_of_ratings": "198 Ratings & 29 Reviews",
-  "num_ratings": 198,
-  "num_reviews": 29,
-  "Details": "[...]",
-  "type": "laptop",
-  "image_url": "https://rukminim2.flixcart.com/image/300/300/...",
-  "product_id": "laptop_001",
-  "case_id": "B1"
-}
-```
-
-## 🛠️ Prochaines étapes
-
-### Phase 2 : Base de Données (EN COURS)
-- [x] Schéma SQLite local créé
-- [x] Tables : `products`, `cases`, `categories`, `assignments`
-- [x] Migration des 297 produits dans SQLite
-- [ ] Indices et requêtes optimisées
-- [x] API REST FastAPI déployée
-- [x] Liaison front-end Next.js avec l'API
-
-### Phase 3 : Interface & Arduino (EN COURS)
-- [x] Interface web Next.js (saisie manuelle `product_id`)
-- [x] Topics MQTT + bridge logiciel
-- [x] Tests Mosquitto locaux
-- [ ] Lier le front-end directement à MQTT (`scanner/event`)
-- [ ] Firmware Arduino/ESP32 (LED + remontée `state`)
-- [ ] Tests E2E complets (saisie → LED physique)
-
-### Phase 4 : Production
-- [ ] Tests complets (E2E)
-- [ ] Scalabilité de la DB
-- [ ] Monitoring et alertes
-- [ ] Documentation complète
-
-## 📝 Scripts disponibles
-
-| Script | Objectif | Entrée | Sortie |
-|--------|----------|--------|--------|
-| `build_mix_dataset.py` | Mélange 310 articles aléatoires | 3 CSV bruts | `flipkart_310_mix.csv` |
-| `extract_image_urls.py` | Scrape URLs images Flipkart | `flipkart_310_mix.csv` | `flipkart_310_mix_with_image_urls.csv` |
-| `annotate_ids.py` | Assigne `product_id` et `case_id` | Mix + images | `flipkart_310_mix_with_ids.csv` |
-| `sqlite_migration.py` | Importe dans SQLite | `flipkart_310_mix_with_ids.csv` | `flipkart_inventory.sqlite` |
-| `warehouse_api.py` | API REST backend | `flipkart_inventory.sqlite` | Service HTTP |
-| `topics.py` | Définit les topics MQTT | — | Noms de topics standardisés |
-| `mqtt_bridge.py` | Relie scan MQTT → API → LED | `scanner/event` | `cases/<id>/cmd` |
-| `mqtt_test_publish.py` | Publie un scan test MQTT | `product_id`, `mode` | Message sur `scanner/event` |
-| `start.sh` / `stop.sh` | Démarre / arrête tout (Bash) | — | API + bridge + dashboard |
-| `start.ps1` / `stop.ps1` | Démarre / arrête tout (PowerShell) | — | API + bridge + dashboard |
-| `start.bat` / `stop.bat` | Démarre / arrête tout (Windows CMD) | — | Contourne `PSSecurityException` |
-
-## 🔧 Configuration technique
-
-- **Python** : 3.13+ (venv dans `.venv/`)
-- **Node.js** : 18+ (pour le front-end Next.js)
-- **Mosquitto** : broker MQTT local sur `127.0.0.1:1883`
-- **Packages Python** : pandas, requests, fastapi, uvicorn, paho-mqtt
-- **Base de données** : SQLite local (`data/flipkart_inventory.sqlite`)
-- **API** : FastAPI sur `http://127.0.0.1:8000`
-- **Front-end** : Next.js sur `http://localhost:3000`
-
-## 🚀 Guide de démarrage — lancer toute l'application
-
-### Prérequis
-
-1. **Python** avec l'environnement virtuel du projet
-2. **Node.js** + npm (pour le dashboard)
-3. **Mosquitto** installé et démarré sur le PC
-4. **PowerShell** (un terminal par service)
-
-Chemin du projet (adapter si besoin) :
-
-```text
-C:\Users\Lenovo\OneDrive\Bureau\industrie
+│   ├── annotate_ids.py               # Annotation et génération d'IDs produits
+│   ├── build_mix_dataset.py          # Construction du dataset mixte 310 articles
+│   ├── extract_image_urls.py         # Extraction des URLs d'images Flipkart
+│   ├── mongo_migration.py            # Importation & nettoyage vers MongoDB
+│   ├── scrape_flipkart_images.py     # Scraping des images Flipkart
+│   ├── sqlite_migration.py           # (Archivé) Migration SQL ancienne version
+│   ├── topics.py                     # (Archivé) Ancien script MQTT de topics
+│   ├── mqtt_bridge.py                # (Archivé) Ancien pont MQTT
+│   ├── verify_db.py                  # Diagnostic et validation MongoDB
+│   ├── warehouse_api.py              # API REST backend FastAPI (principal)
+│   └── esp32_firmware/
+│       └── esp32_firmware.ino        # Code source C++ (Arduino) pour l'ESP32
+├── smart-warehouse-dashboard/        # Application frontend Next.js (Tailwind & Shadcn)
+│   ├── app/
+│   │   ├── globals.css               # Design system : variables CSS, thème dark, animations
+│   │   ├── layout.tsx                # Layout racine avec ThemeProvider
+│   │   └── page.tsx                  # Page principale (tabs Pick / Put / Config)
+│   ├── components/
+│   │   ├── ui/                       # Composants Shadcn/UI (Button, Card, Badge…)
+│   │   └── warehouse/
+│   │       ├── sidebar.tsx           # Barre latérale : statut hardware, scanner QR
+│   │       ├── pick-to-light-mode.tsx # Mode Récupération (LED blanche clignotante)
+│   │       ├── put-to-light-mode.tsx  # Mode Rangement (LED bleue fixe)
+│   │       └── config-panel.tsx      # Panneau de configuration ESP32 dynamique
+│   ├── lib/
+│   │   └── warehouse-data.ts         # Fonctions fetch() & utilitaires (formatPrice, rotation…)
+│   ├── hooks/                        # Hooks React personnalisés
+│   ├── public/                       # Assets statiques
+│   └── package.json                  # Dépendances Node.js
+├── .env                              # Configuration du projet (variables d'environnement)
+├── flipkart_smart_watch.csv          # Dataset source montres connectées
+├── start.bat / stop.bat              # Lancement / Arrêt rapide (Windows CMD)
+├── start.ps1 / stop.ps1              # Lancement / Arrêt (Windows PowerShell)
+├── start.sh / stop.sh                # Lancement / Arrêt (Linux / WSL / macOS)
+├── DATABASE_MIGRATION_GUIDE.md       # Guide SQL → NoSQL (MongoDB)
+└── README.md                         # Ce fichier
 ```
 
 ---
 
-### Étape 0 — Installation (première fois uniquement)
+## 🔧 Spécifications Fonctionnelles des Modes
 
-#### Python
+### 1. Mode Rangement (Put-to-Light)
+1. L'opérateur sélectionne ou scanne un produit sur sa tablette (dropdown ou QR code).
+2. Le frontend Next.js appelle l'API FastAPI : `POST /products/{product_id}/activate?mode=put`.
+3. Le backend interroge MongoDB, détermine la case affectée à l'article (ex: `B1`) et envoie une requête HTTP asynchrone à l'ESP32 : `GET http://192.168.1.50/allumer?case=B1&color=blue&action=on`.
+4. La LED physique correspondant à la case s'allume en **Bleu Fixe** pour guider l'opérateur.
+5. L'interface affiche la fiche produit complète (image, prix, marque, rotation ABC, QR code de test).
 
-```powershell
-cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
+### 2. Mode Récupération (Pick-to-Light)
+1. L'opérateur sélectionne une commande à préparer.
+2. L'écran affiche en grand le repère visuel numérique (l'image du produit issue de `image_url` stockée en base).
+3. Le frontend Next.js appelle l'API FastAPI : `POST /products/{product_id}/activate?mode=pick`.
+4. Le backend envoie une requête HTTP asynchrone à l'ESP32 : `GET http://192.168.1.50/allumer?case=B1&color=white&action=blink`.
+5. La LED physique correspondant à la case se met à **Clignoter en Blanc** pour désigner le bac cible.
 
-# Créer le venv si absent
-python -m venv .venv
+> [!TIP]
+> **Extinction automatique :** Pour économiser l'énergie et éviter les conflits d'attention, l'ESP32 éteint automatiquement la LED active après **15 secondes** (TTL).
 
-# Installer les dépendances backend + MQTT
-.\.venv\Scripts\python.exe -m pip install pandas requests fastapi uvicorn paho-mqtt
+### 3. Scanner QR Code (Sidebar)
+La barre latérale propose deux méthodes de scan :
+* **Saisie manuelle :** L'opérateur entre l'ID produit (ex: `laptop_001`) dans le champ texte et valide.
+* **Scan caméra :** En cliquant sur l'icône 📷, la bibliothèque `html5-qrcode` active la webcam/caméra pour lire un QR Code en temps réel. La sélection du produit correspondant est automatiquement propagée aux modes Pick et Put.
 
-# Créer la base SQLite (si elle n'existe pas encore)
-.\.venv\Scripts\python.exe scripts\sqlite_migration.py
-```
+### 4. Panneau de Configuration (Config)
+Le troisième onglet de l'interface permet de modifier à chaud, sans redémarrer le serveur :
+* **L'adresse IP de l'ESP32** (ex: `192.168.1.50`)
+* **Le mode simulation (`MOCK_ESP32`)** — active/désactive les requêtes réelles vers le microcontrôleur
 
-#### Front-end Next.js
+La configuration est sauvegardée dans la collection `config` de MongoDB et lue dynamiquement à chaque appel API.
 
-```powershell
-cd "C:\Users\Lenovo\OneDrive\Bureau\industrie\smart-warehouse-dashboard"
-npm.cmd install
-```
+---
 
-> **PowerShell Windows** : si `npm install` affiche une erreur `PSSecurityException`, utilise `npm.cmd` à la place de `npm` (même chose pour `npm.cmd run dev`).
+## 🚀 Guide de Démarrage Rapide
 
-#### Configuration front-end (optionnel)
+Vous pouvez démarrer l'ensemble du projet de deux manières : via **Docker Compose** (tout conteneurisé, sans installation locale) ou via le script **Windows `start.bat`** (exécution locale).
 
-Créer `smart-warehouse-dashboard/.env.local` :
+---
 
+### Option A : Lancement via Docker Compose (Recommandé & Multi-plateforme)
+
+Cette méthode ne nécessite aucune installation locale de Python ou Node.js. Seul Docker Desktop est requis.
+
+1. **Assurez-vous que Docker Desktop est démarré.**
+2. **Lancez tous les services en arrière-plan :**
+   ```bash
+   docker compose up --build -d
+   ```
+3. **Accédez aux services :**
+   * **Dashboard Frontend** : [http://localhost:3000](http://localhost:3000)
+   * **API Backend (FastAPI)** : [http://localhost:8000/health](http://localhost:8000/health)
+   * **Documentation Swagger API** : [http://localhost:8000/docs](http://localhost:8000/docs)
+4. **Pour arrêter le projet compose :**
+   ```bash
+   docker compose down
+   ```
+
+---
+
+### Option B : Lancement Local (Windows `start.bat`)
+
+Cette méthode exécute MongoDB sous Docker (recommandé), et lance l'API backend et le dashboard frontend directement sur votre machine locale dans deux fenêtres de terminal séparées pour une visibilité totale.
+
+#### Prérequis
+1. **Python 3.12+**
+2. **Node.js 18+**
+3. **Docker Desktop** (recommandé pour MongoDB)
+
+#### Étape 1 : Fichier de configuration `.env`
+Créez ou vérifiez le fichier `.env` à la racine :
 ```env
-NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000
+MONGODB_URI=mongodb://localhost:27017/
+DB_NAME=smart_warehouse
+ESP32_IP=192.168.1.50
+MOCK_ESP32=True
+```
+*Laissez `MOCK_ESP32=True` si vous n'avez pas de contrôleur ESP32 physique connecté au réseau.*
+
+#### Étape 2 : Lancement automatique
+Double-cliquez sur `start.bat` ou lancez-le dans votre invite de commandes :
+```powershell
+.\start.bat
+```
+*Le script se chargera de :*
+* Créer l'environnement virtuel Python `.venv` s'il est absent.
+* Installer/Mettre à jour les dépendances Python (`fastapi`, `uvicorn`, `pymongo`, `pandas`, `requests`).
+* Démarrer le conteneur Docker MongoDB s'il n'est pas déjà actif.
+* Migrer et charger les 310 produits et les cases de stockage dans la base MongoDB.
+* Installer les dépendances du frontend Next.js (`npm install`) si nécessaire.
+* Démarrer l'API et le Dashboard dans deux fenêtres distinctes.
+
+#### Étape 3 : Arrêt des services
+Pour fermer proprement l'API FastAPI et le Dashboard Next.js, fermez simplement leurs terminaux ou exécutez :
+```powershell
+.\stop.bat
 ```
 
-Si ce fichier n'existe pas, l'API locale `http://127.0.0.1:8000` est utilisée par défaut.
 
 ---
 
-### Démarrage rapide — une seule commande (recommandé)
+## 🌐 Référence API Backend (FastAPI v2.0)
 
-Les scripts `start.*` lancent automatiquement **API + bridge MQTT + dashboard**.
+L'API complète est auto-documentée et accessible via Swagger UI sur [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
-| Méthode | Commande | Quand l'utiliser |
-|---------|----------|------------------|
-| **Windows CMD** (le plus simple) | `start.bat` | PowerShell bloque les scripts |
-| PowerShell (avec bypass) | `powershell -ExecutionPolicy Bypass -File .\start.ps1` | Si `.\start.ps1` est refusé |
-| PowerShell (si autorisé) | `.\start.ps1` | Après `Set-ExecutionPolicy RemoteSigned` |
-| Git Bash / WSL | `./start.sh` | Linux-like sur Windows |
-| Arrêt (CMD) | `stop.bat` | — |
-| Arrêt (PowerShell) | `powershell -ExecutionPolicy Bypass -File .\stop.ps1` | — |
+### Endpoints Système
 
-#### Exemple Windows (recommandé sur ton PC)
+| Méthode | Endpoint | Description |
+|---------|----------|-------------|
+| `GET` | `/health` | État de santé : connexion MongoDB + config ESP32 |
+| `GET` | `/hardware/status` | Statut du contrôleur ESP32 (mode mock ou réel) |
+| `GET` | `/config` | Lecture de la configuration système (IP, mock) |
+| `POST` | `/config` | Mise à jour dynamique de la configuration |
 
-```powershell
-cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
-start.bat
-```
+### Endpoints Produits
 
-Arrêter :
+| Méthode | Endpoint | Description |
+|---------|----------|-------------|
+| `GET` | `/products` | Liste tous les produits (filtres: `type`, `case_id`) |
+| `GET` | `/products/{product_id}` | Détail d'un produit par ID |
+| `GET` | `/search?q={query}` | Recherche textuelle (nom, marque, type) |
+| `POST` | `/products/{product_id}/activate?mode={put\|pick}` | Active la LED ESP32 pour ce produit |
 
-```powershell
-stop.bat
-```
+### Endpoints Cases & Assignations
 
-#### Ce qui démarre
+| Méthode | Endpoint | Description |
+|---------|----------|-------------|
+| `GET` | `/cases` | Liste toutes les cases (A1–C3) avec statut d'occupation |
+| `GET` | `/cases/{case_id}` | Détail d'une case |
+| `GET` | `/cases/{case_id}/products` | Produits dans une case |
+| `POST` | `/assign` | Assigne un produit à une case `{ product_id, case_id }` |
 
-| Service | URL | Fichier log |
-|---------|-----|-------------|
-| API FastAPI | http://127.0.0.1:8000/health | `logs/api.log` |
-| Bridge MQTT | Mosquitto `127.0.0.1:1883` | `logs/bridge.log` |
-| Dashboard | http://localhost:3000 | `logs/frontend.log` |
+### Comportement de la LED (ESP32)
 
-Les PIDs sont enregistrés dans `.run/pids`.
-
-> **Mosquitto** doit déjà être démarré (service Windows). Les scripts ne lancent pas le broker.
-
-#### Erreur `PSSecurityException` sur `.\start.ps1`
-
-Windows bloque l'exécution des fichiers `.ps1` par défaut. **3 solutions** :
-
-1. **Utiliser `start.bat`** (recommandé, aucune config) :
-   ```powershell
-   start.bat
-   ```
-
-2. **Bypass ponctuel** (principale) :
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\start.ps1
-   ```
-
-3. **Autoriser une fois pour ton utilisateur** (PowerShell admin optionnel) :
-   ```powershell
-   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-   ```
-   Puis `.\start.ps1` fonctionnera directement.
-
-Même logique pour `npm` : préférer `npm.cmd` si `npm` est bloqué.
+| Mode | Couleur | Action | Cas d'usage |
+|------|---------|--------|-------------|
+| `put` | Bleu | Fixe (`on`) | Rangement d'un article entrant |
+| `pick` | Blanc | Clignotant (`blink`) | Prélèvement pour une commande |
 
 ---
 
-### Étape 1 — Lancer les services manuellement (alternative)
+## 🏗️ Stack Technique
 
-Ouvre **4 terminaux PowerShell séparés** et laisse chacun tourner.
+### Frontend
+| Technologie | Version | Rôle |
+|-------------|---------|------|
+| **Next.js** | 16.2.6 | Framework React (App Router) |
+| **React** | 19 | Bibliothèque UI |
+| **TypeScript** | 5.7.3 | Typage statique |
+| **TailwindCSS** | 4.2 | Styles utilitaires |
+| **Shadcn/UI + Radix** | — | Composants accessibles |
+| **Lucide React** | 0.564 | Icônes |
+| **html5-qrcode** | 2.3.8 | Scan QR Code par caméra |
+| **Recharts** | 2.15 | Graphiques (si activés) |
 
-#### Terminal 1 — API FastAPI (backend + base de données)
+### Backend
+| Technologie | Version | Rôle |
+|-------------|---------|------|
+| **Python** | 3.12+ | Langage backend |
+| **FastAPI** | — | Framework API REST |
+| **Uvicorn** | — | Serveur ASGI |
+| **PyMongo** | — | Driver MongoDB |
+| **Pydantic** | — | Validation des schémas |
+| **Requests** | — | Appels HTTP vers l'ESP32 |
 
-```powershell
-cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
-.\.venv\Scripts\uvicorn.exe scripts.warehouse_api:app --reload
-```
-
-Vérification :
-
-```powershell
-curl http://127.0.0.1:8000/health
-curl http://127.0.0.1:8000/products/laptop_001
-```
-
-Résultat attendu pour `laptop_001` : `"case_id":"B1"`.
-
-#### Terminal 2 — Bridge MQTT (logiciel ↔ physique)
-
-```powershell
-cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
-python scripts\mqtt_bridge.py
-```
-
-Messages attendus (une seule fois, sans boucle) :
-
-```text
-[BRIDGE] Pret. CTRL+C pour arreter.
-[MQTT] Connecte a 127.0.0.1:1883
-[MQTT] Abonne a: industrie/warehouse/scanner/event
-```
-
-#### Terminal 3 — Front-end (dashboard)
-
-```powershell
-cd "C:\Users\Lenovo\OneDrive\Bureau\industrie\smart-warehouse-dashboard"
-npm.cmd run dev
-```
-
-Ouvre ensuite dans le navigateur : **http://localhost:3000**
-
-#### Terminal 4 — Mosquitto (tests MQTT, optionnel)
-
-Pour observer les commandes LED envoyées aux cases :
-
-```powershell
-cd "C:\Program Files\mosquitto"
-.\mosquitto_sub.exe -h 127.0.0.1 -p 1883 -t "industrie/warehouse/cases/+/cmd" -v
-```
-
-> `mosquitto_sub` reste en attente tant qu'aucun message n'est publié : c'est normal.
+### Infrastructure
+| Composant | Détail |
+|-----------|--------|
+| **MongoDB** | Base NoSQL (Docker ou local) |
+| **ESP32** | Microcontrôleur Wi-Fi + LED WS2812B |
+| **Docker** | Conteneur MongoDB recommandé |
 
 ---
 
-### Étape 2 — Utiliser le dashboard
+## 🏷️ Classification ABC des Produits
 
-1. Ouvre **http://localhost:3000**
-2. Le mode par défaut est **Pick-to-Light** (récupération de pièces)
-3. Dans la sidebar, saisis un `product_id` réel (ex. `laptop_001`) — pas de vrai scan QR
-4. Clique sur **Scan Product** ou choisis un produit dans la liste déroulante
-5. Vérifie que la **case affichée** correspond à la base (ex. `laptop_001` → `B1`)
+Le système implémente un classement **ABC** basé sur le **volume de ventes** (champ `num_ratings`) :
 
-Exemples réels en base :
+| Classe | Case | Couleur LED | Description |
+|--------|------|-------------|-------------|
+| **A** (Top vendus) | Rangée A (A1, A2, A3) | 🟢 Vert | Rotation forte — accès prioritaire |
+| **B** (Moyenne) | Rangée B (B1, B2, B3) | 🔵 Bleu | Rotation moyenne |
+| **C** (Moins vendus) | Rangée C (C1, C2, C3) | ⚫ Gris | Faible rotation |
 
-| product_id   | case_id |
-|--------------|---------|
-| `laptop_001` | `B1`    |
-| `phone_002`  | `A1`    |
-| `watch_003`  | `C1`    |
+Les **colonnes** correspondent aux types de produits :
+* **Colonne 1** → Laptops
+* **Colonne 2** → Smartphones
+* **Colonne 3** → Montres connectées
 
 ---
 
-### Étape 3 — Tester le flux MQTT (scan → bridge → LED)
+## 🛠️ Diagnostics & Vérifications Manuelles
 
-Dans un **nouveau terminal** (avec API + bridge déjà actifs) :
-
+### 1. Vérification de la Base NoSQL
+Vous pouvez exécuter le script de diagnostic pour vérifier que les documents ont été correctement importés dans MongoDB :
 ```powershell
-cd "C:\Users\Lenovo\OneDrive\Bureau\industrie"
-python scripts\mqtt_test_publish.py laptop_001 pick_to_light
+.\.venv\Scripts\python.exe scripts\verify_db.py
+```
+*Le script doit afficher un rapport indiquant l'importation de 297 produits, 9 cases et 297 assignations.*
+
+### 2. Test direct de l'activation des LED
+Vous pouvez simuler l'envoi d'une commande d'allumage sans passer par l'interface web :
+
+* **Pour le Rangement (Bleu fixe) :**
+  ```powershell
+  .\.venv\Scripts\python.exe -c "import requests; print(requests.post('http://127.0.0.1:8000/products/laptop_001/activate?mode=put').json())"
+  ```
+* **Pour la Récupération (Blanc clignotant) :**
+  ```powershell
+  .\.venv\Scripts\python.exe -c "import requests; print(requests.post('http://127.0.0.1:8000/products/laptop_001/activate?mode=pick').json())"
+  ```
+
+### 3. Recherche de produits
+```powershell
+curl http://127.0.0.1:8000/search?q=HP
 ```
 
-Résultat attendu :
-
-- **Bridge** : `[ROUTE] product_id=laptop_001 ... -> case=B1 ...`
-- **mosquitto_sub** : message JSON sur `industrie/warehouse/cases/B1/cmd`
-
-Test put-to-light (optionnel) :
-
+### 4. Mise à jour de la configuration ESP32 à chaud
 ```powershell
-python scripts\mqtt_test_publish.py laptop_001 put_to_light
-```
-
-Alternative Mosquitto (guillemets simples) :
-
-```powershell
-cd "C:\Program Files\mosquitto"
-.\mosquitto_pub.exe -h 127.0.0.1 -p 1883 -t "industrie/warehouse/scanner/event" -m '{"product_id":"laptop_001","mode":"pick_to_light"}'
+curl -X POST http://127.0.0.1:8000/config `
+  -H "Content-Type: application/json" `
+  -d '{"esp32_ip": "192.168.1.100", "mock_esp32": false}'
 ```
 
 ---
 
-### Schéma global
+## 🎛️ Firmware ESP32 (WS2812B)
 
-```text
-Dashboard (localhost:3000)
-    │  GET /products, GET /products/{id}
-    ▼
-API FastAPI (127.0.0.1:8000)
-    │  lit/écrit
-    ▼
-SQLite (flipkart_inventory.sqlite)
-
-Test scan MQTT (mqtt_test_publish.py)
-    │  publie scanner/event
-    ▼
-Bridge MQTT (mqtt_bridge.py)
-    │  GET /products/{id} → case_id
-    │  publie cases/<case_id>/cmd
-    ▼
-Mosquitto (127.0.0.1:1883)
-    │
-    ▼
-Arduino/ESP32 (à venir)
-```
+Le code C++ de l'ESP32 est stocké dans [esp32_firmware.ino](file:///c:/Users/riyad/OneDrive/Desktop/industrie/scripts/esp32_firmware/esp32_firmware.ino).
+* Il utilise une boucle de contrôle **non-bloquante** (basée sur `millis()`) pour faire clignoter la LED de la case sélectionnée sans geler les requêtes HTTP entrantes.
+* Il implémente un mapping direct entre les cases logiques `A1-C3` et le câblage du ruban LED (indices 0 à 8) :
+  * **A1** (Laptop fort) → Index 0 | **A2** (Phone fort) → Index 1 | **A3** (Watch fort) → Index 2
+  * **B1** (Laptop moyen) → Index 3 | **B2** (Phone moyen) → Index 4 | **B3** (Watch moyen) → Index 5
+  * **C1** (Laptop faible) → Index 6 | **C2** (Phone faible) → Index 7 | **C3** (Watch faible) → Index 8
+* Le TTL automatique éteint la LED après **15 secondes** pour éviter les conflits visuels.
 
 ---
 
-### Dépannage rapide
+## 📚 Documentation Complémentaire
 
-| Problème | Cause probable | Solution |
-|----------|----------------|----------|
-| `uvicorn` introuvable | Pas installé dans `.venv` | `.\.venv\Scripts\python.exe -m pip install uvicorn fastapi` |
-| Base introuvable | SQLite non créée | `.\.venv\Scripts\python.exe scripts\sqlite_migration.py` |
-| `mosquitto_sub` introuvable | Pas dans le PATH | Utiliser `C:\Program Files\mosquitto\mosquitto_sub.exe` |
-| JSON invalide dans le bridge | Guillemets PowerShell | Utiliser `mqtt_test_publish.py` ou `-m '{"product_id":"..."}'` |
-| Bridge reconnecte en boucle | Plusieurs bridges lancés | `Ctrl+C` partout, relancer un seul bridge |
-| Front vide / erreur API | API non démarrée | Lancer le Terminal 1 avant le dashboard |
-| `npm` bloqué par PowerShell | Politique d'exécution | Utiliser `npm.cmd` ou `start.bat` |
-| `.\start.ps1` bloqué (`PSSecurityException`) | Scripts PowerShell désactivés | Utiliser `start.bat` ou `-ExecutionPolicy Bypass` |
-| `Services déjà lancés` | Script relancé sans arrêt | `stop.bat` puis `start.bat` |
-
----
-
-### Arrêter l'application
-
-**Avec les scripts :**
-
-```powershell
-stop.bat
-```
-
-**Manuellement :** `Ctrl + C` dans chaque terminal actif.
-
-Ordre conseillé : front-end → bridge → API → mosquitto_sub
-
-## 📋 Historique des mises à jour
-
-**v1.3** (14/06/2026)
-- ✅ Scripts `start.sh`, `start.ps1`, `start.bat` (+ `stop.*`)
-- ✅ Contournement `PSSecurityException` documenté (`start.bat`)
-- ✅ Mode Pick-to-Light par défaut dans le dashboard
-
-**v1.2** (14/06/2026)
-- ✅ Guide de démarrage complet (API + MQTT + front-end)
-- ✅ Scripts MQTT (`topics.py`, `mqtt_bridge.py`, `mqtt_test_publish.py`)
-- ✅ Documentation des tests Mosquitto et dépannage
-
-**v1.1** (06/2026)
-- ✅ Base SQLite + API FastAPI opérationnelles
-- ✅ Dashboard Next.js connecté à l'API
-- ✅ Communication MQTT locale via Mosquitto
-
-**v1.0** (23/05/2026)
-- ✅ Dataset mélangé (310 articles)
-- ✅ Extraction URLs images
-- ✅ Système d'assignation case (A-C, 1-3)
-- ✅ Organisation du dossier
+| Fichier | Contenu |
+|---------|---------|
+| [DEMO_GUIDE.md](file:///c:/Users/riyad/OneDrive/Desktop/industrie/DEMO_GUIDE.md) | **Scénario pas-à-pas pour réaliser une démonstration (démo) du système** |
+| [DATABASE_MIGRATION_GUIDE.md](file:///c:/Users/riyad/OneDrive/Desktop/industrie/DATABASE_MIGRATION_GUIDE.md) | Comparatif SQL vs NoSQL, schémas de collections, requêtes PyMongo équivalentes, indexation |
+| [docs/guide_technique.pdf](file:///c:/Users/riyad/OneDrive/Desktop/industrie/docs/guide_technique.pdf) | Guide technique complet (LaTeX compilé) |
+| [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | Swagger UI — documentation interactive de l'API (en ligne) |

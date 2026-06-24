@@ -16,6 +16,7 @@ import {
   getRotationClassColor,
   getRotationClassFromCase,
   formatPrice,
+  activateLed,
   type Product 
 } from "@/lib/warehouse-data"
 import { 
@@ -49,15 +50,19 @@ export function PutToLightMode({ scannedProductId }: PutToLightModeProps) {
     }
   }, [scannedProductId])
 
-  // Update product when selection changes
+  // Update product and trigger wireless LED (Put-to-Light: Solid Blue) when selection changes
   useEffect(() => {
-    if (selectedProductId) {
+    if (selectedProductId && products.length > 0) {
       const product = products.find((p) => p.product_id === selectedProductId)
       setCurrentProduct(product || null)
-    } else {
+      
+      activateLed(selectedProductId, 'put')
+        .then((res) => console.log("ESP32 Put LED activated:", res))
+        .catch((err) => console.error("Error activating put LED:", err))
+    } else if (!selectedProductId) {
       setCurrentProduct(null)
     }
-  }, [selectedProductId])
+  }, [selectedProductId, products])
 
   useEffect(() => {
     setLoading(true)
@@ -67,15 +72,6 @@ export function PutToLightMode({ scannedProductId }: PutToLightModeProps) {
       .catch((err) => setError(err.message || 'Erreur API'))
       .finally(() => setLoading(false))
   }, [])
-
-  useEffect(() => {
-    if (!selectedProductId) {
-      setCurrentProduct(null)
-      return
-    }
-    const product = products.find((p) => p.id === selectedProductId)
-    setCurrentProduct(product || null)
-  }, [selectedProductId, products])
 
   const getTypeIcon = (type: Product["type"]) => {
     switch (type) {
@@ -92,7 +88,7 @@ export function PutToLightMode({ scannedProductId }: PutToLightModeProps) {
         <label className="text-sm font-medium text-foreground mb-2 block">
           Select Product for Storage
         </label>
-        <Select value={selectedProductId} onValueChange={setSelectedProductId}>
+        <Select value={selectedProductId || ""} onValueChange={setSelectedProductId}>
           <SelectTrigger className="bg-input border-border">
             <SelectValue placeholder="Choose a product to store..." />
           </SelectTrigger>
@@ -138,6 +134,19 @@ export function PutToLightMode({ scannedProductId }: PutToLightModeProps) {
                       {currentProduct.name}
                     </p>
                     <p className="text-muted-foreground">{currentProduct.brand}</p>
+                  </div>
+
+                  {/* Product QR Code for Testing */}
+                  <div className="flex flex-col items-center justify-center p-3 bg-secondary/20 rounded-lg border border-border max-w-[180px] mx-auto mt-4">
+                    <p className="text-[11px] font-semibold text-muted-foreground mb-2 text-center">QR Code de Test (Scan)</p>
+                    <div className="bg-white p-1.5 rounded-lg">
+                      <img
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${currentProduct.product_id}`}
+                        alt={`QR Code for ${currentProduct.name}`}
+                        className="w-28 h-28"
+                      />
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-2 font-mono truncate w-full text-center">{currentProduct.product_id}</p>
                   </div>
                 </div>
               </CardContent>
@@ -213,33 +222,33 @@ export function PutToLightMode({ scannedProductId }: PutToLightModeProps) {
                     </span>
                   </div>
                   <div>
-                    <p className="text-lg font-medium text-card-foreground">Target Case ID</p>
+                    <p className="text-lg font-medium text-card-foreground">Case de stockage cible</p>
                     <p className="text-sm text-muted-foreground">
-                      Navigate to this location
+                      Placez le produit à cet emplacement
                     </p>
                   </div>
                   
                   {/* LED Indicator */}
                   <div className="flex items-center justify-center gap-2 mt-4">
                     <span className="h-3 w-3 rounded-full bg-neon-blue animate-pulse-glow" style={{ color: 'rgb(59, 130, 246)' }} />
-                    <span className="text-sm text-neon-blue font-medium">Blue LED Active</span>
+                    <span className="text-sm text-neon-blue font-medium">LED Bleue Active (Wi-Fi)</span>
                   </div>
                 </div>
               </CardContent>
             </Card>
           </div>
 
-          {/* Serial Command Alert */}
+          {/* Wireless Command Alert */}
           <Card className="bg-neon-blue/10 border-neon-blue/30 border-2">
             <CardContent className="py-4">
               <div className="flex items-center gap-3">
                 <Lightbulb className="h-6 w-6 text-neon-blue animate-pulse" />
                 <div>
                   <p className="font-medium text-neon-blue">
-                    [SERIAL COMMAND] Blue LED turned ON on Case {currentProduct.case_id} to guide product storage.
+                    [COMMANDE WI-FI] LED bleue allumée sur la case {currentProduct.case_id} pour guider le rangement.
                   </p>
                   <p className="text-sm text-muted-foreground mt-1">
-                    Arduino command sent: LED_ON({currentProduct.case_id}, BLUE)
+                    Requête HTTP envoyée à l'ESP32 : GET http://192.168.1.50/allumer?case={currentProduct.case_id}&color=blue&action=on
                   </p>
                 </div>
               </div>

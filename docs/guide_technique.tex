@@ -1,0 +1,450 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Encodage & Langue ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+
+% --- Mise en page ---
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{tcolorbox}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit}
+
+% --- Couleurs ---
+\definecolor{neonblue}{HTML}{3B82F6}
+\definecolor{neongreen}{HTML}{22C55E}
+\definecolor{neonamber}{HTML}{F59E0B}
+\definecolor{darkbg}{HTML}{1E1E2E}
+\definecolor{codebg}{HTML}{F5F5F5}
+\definecolor{sectioncolor}{HTML}{1E3A5F}
+
+% --- Hyperlinks ---
+\hypersetup{
+    colorlinks=true,
+    linkcolor=sectioncolor,
+    urlcolor=neonblue,
+    citecolor=neongreen
+}
+
+% --- Titres ---
+\titleformat{\section}{\Large\bfseries\color{sectioncolor}}{\thesection}{1em}{}[\titlerule]
+\titleformat{\subsection}{\large\bfseries\color{sectioncolor!80}}{\thesubsection}{1em}{}
+
+% --- Code listings ---
+\lstset{
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    rulecolor=\color{black!20},
+    tabsize=2,
+    showstringspaces=false,
+    numbers=none,
+    xleftmargin=0.5cm,
+    framexleftmargin=0.3cm
+}
+
+% --- tcolorbox styles ---
+\tcbuselibrary{skins, breakable}
+
+\newtcolorbox{infobox}[1][]{
+    colback=neonblue!5, colframe=neonblue!60,
+    fonttitle=\bfseries, title=#1,
+    breakable, arc=2mm
+}
+
+\newtcolorbox{warnbox}[1][]{
+    colback=neonamber!5, colframe=neonamber!70,
+    fonttitle=\bfseries, title=#1,
+    breakable, arc=2mm
+}
+
+\newtcolorbox{successbox}[1][]{
+    colback=neongreen!5, colframe=neongreen!60,
+    fonttitle=\bfseries, title=#1,
+    breakable, arc=2mm
+}
+
+% --- Header/Footer ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{sectioncolor}{Smart Warehouse 2.0}}
+\fancyhead[R]{\small\textcolor{sectioncolor}{Guide Technique}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ============================================================
+\begin{document}
+
+% --- PAGE DE GARDE ---
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+
+{\Huge\bfseries\textcolor{sectioncolor}{Smart Warehouse 2.0}}\\[0.5cm]
+{\Large\textcolor{sectioncolor!70}{Syst\`eme Logistique Intelligent}}\\[0.3cm]
+{\large ESP32 Wi-Fi \(\cdot\) MongoDB NoSQL \(\cdot\) Next.js}
+
+\vspace{1.5cm}
+
+\begin{tcolorbox}[colback=sectioncolor!5, colframe=sectioncolor!40, width=12cm, arc=3mm]
+\centering
+\textbf{Guide Technique \& Mode d'Emploi}\\[0.3cm]
+Architecture, lancement, logique m\'etier,\\
+limites et points forts du projet.
+\end{tcolorbox}
+
+\vspace{2cm}
+
+\begin{tabular}{ll}
+\textbf{Version}   & 2.0 -- Sans Fil, NoSQL \& Docker Compose \\
+\textbf{Date}      & Juin 2026 \\
+\textbf{Statut}    & Fonctionnel (Mode Simulation / ESP32 R\'eel) \\
+\end{tabular}
+
+\vfill
+{\small\textit{Document interne -- Projet Industrie 4.0}}
+\end{titlepage}
+
+% --- TABLE DES MATI\`ERES ---
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Vue d'ensemble du projet}
+
+Le projet \textbf{Smart Warehouse 2.0} est un syst\`eme de \textbf{tri assist\'e} pour un entrep\^ot connect\'e.
+Il guide un op\'erateur vers la bonne case de stockage gr\^ace \`a deux types d'assistance :
+
+\begin{itemize}[leftmargin=1.5cm]
+    \item[\textcolor{neonamber}{\textbullet}] \textbf{Visuelle} : un tableau de bord web affich\'e sur tablette montre le produit et sa case cible.
+    \item[\textcolor{neonblue}{\textbullet}] \textbf{Lumineuse} : une LED pilot\'ee par un ESP32 via Wi-Fi s'allume/clignote sur l'\'etag\`ere physique.
+\end{itemize}
+
+\begin{infobox}[Deux modes op\'erationnels]
+\begin{description}
+    \item[Pick-to-Light (R\'ecup\'eration)] L'op\'erateur doit \textbf{r\'ecup\'erer} un produit.
+    La LED blanche \textbf{clignote} sur la case concern\'ee pour guider l'op\'erateur.
+    \item[Put-to-Light (Rangement)] L'op\'erateur doit \textbf{ranger} un produit re\c{c}u.
+    La LED bleue s'allume en \textbf{continu} sur la case de destination.
+\end{description}
+\end{infobox}
+
+% ============================================================
+\section{Architecture technique}
+
+\subsection{Diagramme global}
+
+\begin{center}
+\begin{tikzpicture}[
+    node distance=1.2cm and 2.5cm,
+    block/.style={rectangle, draw, rounded corners, minimum width=3cm, minimum height=1cm, align=center, font=\small\bfseries},
+    data/.style={block, fill=neongreen!15, draw=neongreen!60},
+    api/.style={block, fill=neonblue!15, draw=neonblue!60},
+    ui/.style={block, fill=neonamber!15, draw=neonamber!60},
+    hw/.style={block, fill=red!10, draw=red!50},
+    arr/.style={-{Stealth[length=3mm]}, thick}
+]
+    \node[data] (mongo) {MongoDB\\(Docker :27017)};
+    \node[api, right=of mongo] (api) {FastAPI\\(Python :8000)};
+    \node[ui, right=of api] (next) {Next.js\\(React :3000)};
+    \node[hw, below=of api] (esp) {ESP32\\(Wi-Fi :80)};
+    \node[ui, above=of next] (tablet) {Tablette\\Op\'erateur};
+    \node[hw, below=of esp] (led) {Ruban LED\\WS2812B};
+
+    \draw[arr] (mongo) -- node[above, font=\scriptsize]{PyMongo} (api);
+    \draw[arr] (api) -- node[above, font=\scriptsize]{REST API} (next);
+    \draw[arr] (next) -- (tablet);
+    \draw[arr, neonblue] (api) -- node[right, font=\scriptsize]{HTTP Wi-Fi} (esp);
+    \draw[arr, red!60] (esp) -- node[right, font=\scriptsize]{GPIO} (led);
+\end{tikzpicture}
+\end{center}
+
+\subsection{Stack technologique}
+
+\begin{table}[h!]
+\centering
+\begin{tabularx}{\textwidth}{lXl}
+\toprule
+\textbf{Couche} & \textbf{Technologie} & \textbf{R\^ole} \\
+\midrule
+Base de donn\'ees & MongoDB 7+ (Docker / Compose) & Stockage flexible NoSQL \\
+Backend API & FastAPI + Uvicorn (Python 3.12+) & Routes REST, pilotage ESP32 \\
+Frontend & Next.js 16.2 + React 19 + Tailwind & Dashboard op\'erateur \\
+Microcontr\^oleur & ESP32 (C++/Arduino) & Serveur HTTP Wi-Fi, pilotage LED \\
+Scanner & html5-qrcode (JS) & Lecture QR code par webcam \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================
+\section{Arborescence du projet}
+
+\begin{lstlisting}
+industrie/
+|-- .env                        # Config MongoDB + ESP32
+|-- requirements.txt            # Dependances Python
+|-- docker-compose.yml          # Gestion globale des conteneurs
+|-- Dockerfile.backend          # Recette du conteneur API backend
+|-- start.bat / start.ps1       # Lancement local Windows (nouvelles fenetres)
+|-- stop.ps1 / stop.bat         # Arret propre des serveurs locaux
+|
+|-- data/
+|   |-- flipkart_310_mix_with_ids.csv   # Dataset 297 produits
+|
+|-- scripts/
+|   |-- warehouse_api.py        # Backend FastAPI (coeur)
+|   |-- mongo_migration.py      # Migration CSV -> MongoDB
+|   |-- verify_db.py            # Verification de la base
+|   |-- esp32_firmware/
+|       |-- esp32_firmware.ino   # Code embarque ESP32
+|
+|-- smart-warehouse-dashboard/   # Frontend Next.js
+    |-- app/
+    |   |-- page.tsx             # Page principale (3 onglets)
+    |   |-- globals.css          # Theme sombre industriel
+    |-- components/warehouse/
+    |   |-- sidebar.tsx          # Barre laterale + scanner QR
+    |   |-- pick-to-light-mode.tsx  # Mode recuperation
+    |   |-- put-to-light-mode.tsx   # Mode rangement
+    |   |-- config-panel.tsx     # Panneau de configuration
+    |-- lib/
+        |-- warehouse-data.ts    # Client API (fetch)
+\end{lstlisting}
+
+% ============================================================
+\section{Comment lancer le projet}
+
+\subsection{Pr\'erequis}
+
+\begin{table}[h!]
+\centering
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+\textbf{Outil} & \textbf{R\^ole} \\
+\midrule
+Docker Desktop / Compose & Conteneurisation (requis pour MongoDB et Compose) \\
+Python 3.12+ (Optionnel) & Pour ex\'ecution locale (\texttt{start.bat}) \\
+Node.js 18+ (Optionnel) & Pour ex\'ecution locale (\texttt{start.bat}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Option A : Lancement via Docker Compose (Recommand\'e)}
+
+Le projet peut \^etre d\'emarr\'e enti\`erement sous forme de conteneurs Docker. Aucun interpr\'eteur local (Python/Node.js) n'est requis sur votre machine.
+
+\begin{successbox}[Lancement Compose]
+\begin{lstlisting}
+docker compose up --build -d
+\end{lstlisting}
+Cette commande :
+\begin{enumerate}
+    \item Construit les images Docker pour l'API et le Dashboard.
+    \item D\'emarre MongoDB, le backend et le frontend.
+    \item Ex\'ecute automatiquement le script de migration de donn\'ees dans MongoDB.
+\end{enumerate}
+\end{successbox}
+
+Pour arr\^eter le projet Docker Compose :
+\begin{lstlisting}
+docker compose down
+\end{lstlisting}
+
+\subsection{Option B : Lancement Local (Windows \texttt{start.bat})}
+
+Cette m\'ethode installe localement les d\'ependances et d\'emarre le backend FastAPI et le frontend Next.js dans deux fen\^etres de terminal s\'epar\'ees.
+
+\begin{successbox}[Lancement Windows]
+\begin{lstlisting}
+.\start.bat
+\end{lstlisting}
+Le script ex\'ecute les actions suivantes :
+\begin{enumerate}
+    \item Cr\'ee l'environnement virtuel Python \texttt{.venv} et met \`a jour les d\'ependances via \texttt{requirements.txt}.
+    \item D\'emarre ou lance un conteneur MongoDB Docker (port 27017).
+    \item Ex\'ecute le script de migration \texttt{mongo\_migration.py}.
+    \item Installe les modules Node (\texttt{npm install}) si n\'ecessaire.
+    \item D\'emarre le backend FastAPI et Next.js dans des terminaux visibles d\'edi\'es.
+\end{enumerate}
+\end{successbox}
+
+Pour arr\^eter les serveurs locaux :
+\begin{lstlisting}
+.\stop.bat
+\end{lstlisting}
+
+\subsection{V\'erification rapide}
+
+Apr\`es le lancement, v\'erifiez que tout fonctionne :
+
+\begin{table}[h!]
+\centering
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+\textbf{URL} & \textbf{R\'esultat attendu} \\
+\midrule
+\texttt{http://127.0.0.1:8000/health} & JSON avec \texttt{"status": "ok", "database": "connected"} \\
+\texttt{http://localhost:3000} & Dashboard avec les 3 onglets \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================
+\section{Logique m\'etier impl\'ement\'ee}
+
+\subsection{Classification Pareto (ABC)}
+
+Les 297 produits sont r\'epartis dans une \textbf{matrice 3\(\times\)3} (cases A1 \`a C3) selon la m\'ethode Pareto/ABC :
+
+\begin{table}[h!]
+\centering
+\begin{tabularx}{0.85\textwidth}{ccX}
+\toprule
+\textbf{Rang\'ee} & \textbf{Classe} & \textbf{Signification} \\
+\midrule
+A (A1, A2, A3) & Forte rotation & Produits les plus vendus -- acc\`es rapide \\
+B (B1, B2, B3) & Rotation moyenne & Ventes mod\'er\'ees \\
+C (C1, C2, C3) & Faible rotation & Produits peu demand\'es -- fond d'\'etag\`ere \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Flux Pick-to-Light (r\'ecup\'eration)}
+
+\begin{enumerate}
+    \item L'op\'erateur scanne ou s\'electionne un produit sur la tablette.
+    \item Le frontend envoie \texttt{POST /products/\{id\}/activate?mode=pick} au backend.
+    \item Le backend identifie la case du produit (ex: \texttt{B1}) et envoie une requ\^ete HTTP \`a l'ESP32 :\\
+    \texttt{GET http://<IP\_ESP32>/allumer?case=B1\&color=white\&action=blink}
+    \item La LED blanche \textbf{clignote} sur la case B1 pendant 15 secondes.
+    \item L'op\'erateur rep\`ere visuellement la case et r\'ecup\`ere le produit.
+\end{enumerate}
+
+\subsection{Flux Put-to-Light (rangement)}
+
+M\^eme flux, mais avec \texttt{mode=put} : la LED \textbf{bleue} s'allume en continu (\texttt{action=on}).
+
+\subsection{Mode Simulation}
+
+\begin{warnbox}[Important]
+Par d\'efaut, le syst\`eme tourne en \textbf{mode simulation} (\texttt{MOCK\_ESP32=True}).
+Les commandes HTTP vers l'ESP32 sont \textbf{simul\'ees} dans les logs du backend sans qu'un ESP32 physique ne soit n\'ecessaire. Le dashboard fonctionne normalement.
+\end{warnbox}
+
+% ============================================================
+\section{Syst\`eme de QR Code}
+
+\subsection{Pourquoi ?}
+
+En industrie, chaque produit porte un code-barres ou QR code. Nos produits de test n'en ont pas, donc le syst\`eme \textbf{g\'en\`ere un QR code \`a l'\'ecran} pour chaque produit.
+
+\subsection{Comment \c{c}a marche}
+
+\begin{enumerate}
+    \item Quand un produit est s\'electionn\'e (depuis le menu d\'eroulant), le frontend affiche son QR code g\'en\'er\'e en temps r\'eel via :\\
+    \texttt{https://api.qrserver.com/v1/create-qr-code/?size=150x150\&data=laptop\_001}
+    \item Le QR code encode le \texttt{product\_id} du produit (ex: \texttt{laptop\_001}).
+    \item Pour tester le scan cam\'era r\'eel : s\'electionnez d'abord un produit dans l'interface pour afficher son QR code, affichez-le sur votre t\'el\'ephone portable (ou prenez une capture), d\'emarrez la webcam sur le tableau de bord, et pr\'esentez l'\'ecran de votre t\'el\'ephone portable \`a la webcam.
+    \item La biblioth\`eque \texttt{html5-qrcode} d\'ecode le texte et s\'electionne automatiquement le produit sur la tablette.
+\end{enumerate}
+
+\begin{infobox}[Tester sans cam\'era \& Raccourcis de simulation]
+\begin{itemize}
+    \item \textbf{Saisie manuelle} : Vous pouvez taper directement le \texttt{product\_id} (ex: \texttt{laptop\_001}) dans le champ texte de la barre lat\'erale et cliquer sur \og Scan Product \fg{}.
+    \item \textbf{Raccourcis de simulation en un clic} : Des boutons d'acc\`es rapide (\texttt{laptop\_001}, \texttt{phone\_005}, \texttt{watch\_010}) sont pr\'esents dans la barre lat\'erale sous le formulaire pour simuler imm\'ediatement un scan sans webcam.
+    \item \textbf{Interface responsive} : La barre lat\'erale poss\`ece sa propre zone de d\'efilement (\texttt{overflow-y-auto}) pour garantir que le flux de la webcam ne sorte jamais de l'\'ecran (hors-cadre).
+\end{itemize}
+\end{infobox}
+
+
+% ============================================================
+\section{Configuration de l'ESP32 r\'eel}
+
+Pour passer du mode simulation \`a un ESP32 physique :
+
+\begin{enumerate}
+    \item \textbf{Flasher le firmware} : ouvrir \texttt{scripts/esp32\_firmware/esp32\_firmware.ino} dans l'IDE Arduino, renseigner le SSID et le mot de passe Wi-Fi, puis t\'el\'everser sur la carte ESP32.
+    \item \textbf{R\'ecup\'erer l'IP} : au d\'emarrage, l'ESP32 affiche son adresse IP dans le moniteur s\'erie (ex: \texttt{192.168.1.42}).
+    \item \textbf{Configurer depuis l'interface} : aller dans l'onglet \og Configuration \fg{} du dashboard, saisir l'IP et \textbf{d\'esactiver} le mode simulation.
+    \item \textbf{Ou via le fichier \texttt{.env}} : mettre \texttt{ESP32\_IP=192.168.1.42} et \texttt{MOCK\_ESP32=False}, puis relancer le backend.
+\end{enumerate}
+
+% ============================================================
+\section{Endpoints de l'API}
+
+\begin{table}[h!]
+\centering
+\begin{tabularx}{\textwidth}{llX}
+\toprule
+\textbf{M\'ethode} & \textbf{Route} & \textbf{Description} \\
+\midrule
+GET & \texttt{/health} & \'Etat du syst\`eme (DB, ESP32) \\
+GET & \texttt{/products} & Liste des 297 produits \\
+GET & \texttt{/products/\{id\}} & D\'etail d'un produit \\
+GET & \texttt{/cases} & Les 9 cases (A1--C3) avec occupation \\
+GET & \texttt{/search?q=...} & Recherche texte (nom, marque, type) \\
+POST & \texttt{/products/\{id\}/activate?mode=pick|put} & Activer la LED Wi-Fi \\
+POST & \texttt{/assign} & Affecter un produit \`a une case \\
+GET & \texttt{/config} & Lire la configuration syst\`eme \\
+POST & \texttt{/config} & Modifier IP ESP32 / mode simulation \\
+GET & \texttt{/hardware/status} & \'Etat du contr\^oleur ESP32 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Documentation interactive Swagger : \texttt{http://127.0.0.1:8000/docs}
+
+% ============================================================
+\section{Points forts}
+
+\begin{successbox}[Ce qui fonctionne bien]
+\begin{itemize}
+    \item \textbf{Z\'ero c\^able} : communication 100\% Wi-Fi entre le backend et l'ESP32.
+    \item \textbf{Flexibilit\'e NoSQL} : les sp\'ecifications techniques des produits (RAM, taille d'\'ecran, etc.) sont stock\'ees sous forme de listes JSON flexibles, pas de colonnes fig\'ees.
+    \item \textbf{Mode simulation} : le projet tourne \textbf{sans mat\'eriel physique}. Id\'eal pour le d\'eveloppement et les d\'emonstrations.
+    \item \textbf{Scanner QR cam\'era} : scan en temps r\'eel via webcam/tablette, exactement comme en industrie.
+    \item \textbf{Configuration dynamique} : l'IP de l'ESP32 et le mode simulation se changent depuis l'interface web sans redemarrer.
+    \item \textbf{Non-bloquant} : le firmware ESP32 utilise \texttt{millis()} au lieu de \texttt{delay()}, le backend utilise \texttt{BackgroundTasks}. Rien ne bloque.
+    \item \textbf{Lancement automatis\'e} : un seul script (\texttt{start.bat}) d\'emarre tout (Docker, migration, API, frontend).
+    \item \textbf{Interface industrielle} : th\`eme sombre avec effets n\'eon, animations LED simul\'ees, responsive.
+\end{itemize}
+\end{successbox}
+
+% ============================================================
+\section{Limites connues}
+
+\begin{warnbox}[Points \`a am\'eliorer]
+\begin{itemize}
+    \item \textbf{Pas de mat\'eriel physique test\'e} : le firmware ESP32 est \'ecrit et pr\^et, mais n'a pas encore \'et\'e flash\'e sur une vraie carte. Le passage en production n\'ecessite un ESP32 + un ruban LED WS2812B.
+    \item \textbf{Pas d'authentification} : l'API et le dashboard sont ouverts. En production, il faudrait ajouter un syst\`eme de login (JWT ou session).
+    \item \textbf{Dataset de test} : les 297 produits proviennent de Flipkart (laptops, phones, watches). En production, il faudrait connecter le syst\`eme \`a un vrai catalogue.
+    \item \textbf{QR codes non physiques} : les QR codes sont g\'en\'er\'es \`a l'\'ecran. En production, il faudrait imprimer des \'etiquettes QR \`a coller sur chaque carton.
+    \item \textbf{Un seul ESP32} : le syst\`eme pilote un seul contr\^oleur. Pour un grand entrep\^ot, il faudrait g\'erer plusieurs ESP32 sur diff\'erentes all\'ees.
+    \item \textbf{Images produits externes} : les URL d'images pointent vers Flipkart et peuvent devenir indisponibles.
+\end{itemize}
+\end{warnbox}
+
+% ============================================================
+\section{R\'esum\'e rapide pour commencer}
+
+\begin{tcolorbox}[colback=sectioncolor!5, colframe=sectioncolor!50, arc=3mm, title={\textbf{En 3 \'etapes}}]
+\begin{enumerate}
+    \item \textbf{Installer} Docker Desktop, Python 3.11+, Node.js 18+.
+    \item \textbf{Lancer} : double-cliquer sur \texttt{start.bat} (ou \texttt{.\textbackslash start.bat} dans le terminal).
+    \item \textbf{Ouvrir} \texttt{http://localhost:3000} dans le navigateur. C'est pr\^et.
+\end{enumerate}
+\end{tcolorbox}
+
+\end{document}

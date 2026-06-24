@@ -13,6 +13,7 @@ import {
 import { 
   fetchProducts,
   formatPrice,
+  activateLed,
   type Product 
 } from "@/lib/warehouse-data"
 import { 
@@ -49,10 +50,15 @@ export function PickToLightMode({ scannedProductId }: PickToLightModeProps) {
     if (selectedProductId) {
       const product = products.find((p) => p.product_id === selectedProductId)
       setCurrentProduct(product || null)
+      
+      // Trigger wireless LED activation (Pick mode: White LED flashing)
+      activateLed(selectedProductId, 'pick')
+        .then((res) => console.log("ESP32 Pick LED activated:", res))
+        .catch((err) => console.error("Error activating pick LED:", err))
     } else {
       setCurrentProduct(null)
     }
-  }, [selectedProductId])
+  }, [selectedProductId, products])
 
   useEffect(() => {
     setLoading(true)
@@ -78,7 +84,7 @@ export function PickToLightMode({ scannedProductId }: PickToLightModeProps) {
         <label className="text-sm font-medium text-foreground mb-2 block">
           Select Product for Order Preparation
         </label>
-        <Select value={selectedProductId} onValueChange={setSelectedProductId}>
+        <Select value={selectedProductId || ""} onValueChange={setSelectedProductId}>
           <SelectTrigger className="bg-input border-border">
             <SelectValue placeholder="Choose a product to retrieve..." />
           </SelectTrigger>
@@ -131,6 +137,19 @@ export function PickToLightMode({ scannedProductId }: PickToLightModeProps) {
                       {formatPrice(currentProduct.selling_price)}
                     </Badge>
                   </div>
+
+                  {/* Product QR Code for Testing */}
+                  <div className="flex flex-col items-center justify-center p-3 bg-secondary/20 rounded-lg border border-border max-w-[180px] mx-auto mt-4">
+                    <p className="text-[11px] font-semibold text-muted-foreground mb-2 text-center">QR Code de Test (Scan)</p>
+                    <div className="bg-white p-1.5 rounded-lg">
+                      <img
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${currentProduct.product_id}`}
+                        alt={`QR Code for ${currentProduct.name}`}
+                        className="w-28 h-28"
+                      />
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-2 font-mono truncate w-full text-center">{currentProduct.product_id}</p>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -172,30 +191,30 @@ export function PickToLightMode({ scannedProductId }: PickToLightModeProps) {
                   </div>
                   
                   <p className="text-sm text-muted-foreground">
-                    Follow the flashing white LED to this shelf location
+                    Suivez la LED blanche clignotante sur l'étagère
                   </p>
 
                   {/* LED Status */}
                   <div className="flex items-center justify-center gap-2 pt-2">
                     <span className="h-3 w-3 rounded-full bg-white animate-pulse shadow-[0_0_10px_rgba(255,255,255,0.8)]" />
-                    <span className="text-sm text-neon-white font-medium">White LED Flashing</span>
+                    <span className="text-sm text-neon-white font-medium">LED Blanche Clignotante (Wi-Fi)</span>
                   </div>
                 </div>
               </CardContent>
             </Card>
           </div>
 
-          {/* Serial Command Alert */}
+          {/* Wireless Command Alert */}
           <Card className="bg-neon-amber/10 border-neon-amber/30 border-2">
             <CardContent className="py-4">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="h-6 w-6 text-neon-amber animate-pulse" />
                 <div>
                   <p className="font-medium text-neon-amber">
-                    [SERIAL COMMAND] White LED flashing on Case {currentProduct.case_id}. Retrieve item now.
+                    [COMMANDE WI-FI] LED blanche clignotante activée sur la case {currentProduct.case_id}.
                   </p>
                   <p className="text-sm text-muted-foreground mt-1">
-                    Arduino command sent: LED_FLASH({currentProduct.case_id}, WHITE, 500ms)
+                    Requête HTTP envoyée à l'ESP32 : GET http://192.168.1.50/allumer?case={currentProduct.case_id}&color=white&action=blink
                   </p>
                 </div>
               </div>

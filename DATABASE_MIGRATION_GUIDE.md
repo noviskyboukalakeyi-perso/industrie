@@ -1,211 +1,156 @@
-# Guide : Migration vers la Base de Données
+# Guide : Migration & Requêtes NoSQL (MongoDB)
 
-## Étape 1 : Schéma de Base de Données
+Ce document décrit le passage d'une structure SQL relationnelle rigide (tables séparées, clés étrangères et contraintes) à une architecture NoSQL orientée documents avec **MongoDB**, qui apporte flexibilité et rapidité de développement pour les produits aux caractéristiques hétérogènes.
 
-### PostgreSQL (recommandé)
+---
 
-```sql
--- Table des catégories
-CREATE TABLE categories (
-    category_id SERIAL PRIMARY KEY,
-    name VARCHAR(50) NOT NULL,
-    description TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+## 📊 Comparaison de Modèles : SQL vs NoSQL
 
--- Table des produits
-CREATE TABLE products (
-    product_id VARCHAR(20) PRIMARY KEY,
-    name VARCHAR(500) NOT NULL,
-    brand VARCHAR(100),
-    selling_price INTEGER,
-    mrp INTEGER,
-    discount VARCHAR(20),
-    ratings DECIMAL(3,1),
-    num_ratings INTEGER,
-    num_reviews INTEGER,
-    details TEXT,
-    type VARCHAR(50) NOT NULL,
-    image_url VARCHAR(1000),
-    category_id INTEGER REFERENCES categories(category_id),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+### Approche SQL (Ancienne)
+* Une table `products` avec des colonnes figées (ex: `brand`, `selling_price`, `details` en format TEXT).
+* Une table `cases` pour l'emplacement.
+* Une table d'association/historique `assignments` avec clés étrangères vers `products` et `cases`.
+* Les détails des produits (ex: RAM, Batterie, Étanchéité) sont stockés sous forme de texte brut ou nécessitent des tables de spécifications complexes avec clés étrangères, provoquant de nombreuses colonnes vides ou des jointures coûteuses.
 
--- Table des cases (emplacement physique)
-CREATE TABLE cases (
-    case_id VARCHAR(10) PRIMARY KEY,
-    row_letter VARCHAR(1) NOT NULL,  -- A, B, C
-    column_num INTEGER NOT NULL,      -- 1, 2, 3
-    is_occupied BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+### Approche NoSQL MongoDB (Nouvelle v2.0)
+* Les collections principales sont `products`, `cases`, et `assignments`.
+* Chaque produit est un **document indépendant (BSON/JSON)**. Les caractéristiques hétérogènes (`details`) sont stockées directement comme un tableau natif de chaînes de caractères (array) ou un sous-document.
+* Aucun besoin de définir des colonnes fixes : si un smartphone a une spécification "4G LTE" et une montre a "Écran Tactile", MongoDB stocke les deux de façon native sans perturber la structure globale.
 
--- Table d'assignation produit <-> case
-CREATE TABLE assignments (
-    assignment_id SERIAL PRIMARY KEY,
-    product_id VARCHAR(20) REFERENCES products(product_id) ON DELETE CASCADE,
-    case_id VARCHAR(10) REFERENCES cases(case_id) ON DELETE CASCADE,
-    assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    removed_at TIMESTAMP,
-    status VARCHAR(20) DEFAULT 'active'  -- active, inactive, moved
-);
+---
 
--- Index pour requêtes rapides
-CREATE INDEX idx_products_type ON products(type);
-CREATE INDEX idx_products_category ON products(category_id);
-CREATE INDEX idx_assignments_case ON assignments(case_id);
-CREATE INDEX idx_assignments_product ON assignments(product_id);
-CREATE INDEX idx_assignments_status ON assignments(status);
+## 🗃️ Structure des Documents (Collections)
+
+### 1. Collection `products`
+```json
+{
+  "_id": {"$oid": "66782a1b913e2fca2b4c102a"},
+  "product_id": "laptop_001",
+  "name": "HP Pavilion Aero Ryzen 5 Hexa Core 5600U Thin and Light",
+  "brand": "HP",
+  "selling_price": 69990,
+  "mrp": 89992,
+  "discount": "22% off",
+  "ratings": 4.5,
+  "num_ratings": 198,
+  "num_reviews": 29,
+  "details": [
+    "AMD Ryzen 5 Hexa Core Processor",
+    "16 GB DDR4 RAM",
+    "64 bit Windows 11 Operating System",
+    "512 GB SSD",
+    "33.78 cm (13.3 inches) Display",
+    "1 Year Onsite Warranty"
+  ],
+  "type": "laptop",
+  "image_url": "https://rukminim2.flixcart.com/image/...",
+  "category_id": 1,
+  "case_id": "B1"
+}
 ```
 
-## Étape 2 : Migration des Données
+### 2. Collection `cases`
+```json
+{
+  "_id": {"$oid": "66782a1b913e2fca2b4c102b"},
+  "case_id": "B1",
+  "row_letter": "B",
+  "column_num": 1,
+  "is_occupied": true
+}
+```
 
-### Via Python avec SQLAlchemy
+### 3. Collection `assignments` (Log historique)
+```json
+{
+  "_id": {"$oid": "66782a1b913e2fca2b4c102c"},
+  "product_id": "laptop_001",
+  "case_id": "B1",
+  "assigned_at": "2026-06-23T22:15:00",
+  "status": "active"
+}
+```
+
+---
+
+## 🐍 Requêtes Équivalentes : SQL vs PyMongo
+
+Voici comment les requêtes SQL classiques du projet ont été traduites dans l'API backend FastAPI avec **PyMongo** :
+
+### 1. Lister tous les produits d'un certain type
+* **SQL :**
+  ```sql
+  SELECT * FROM products WHERE type = 'laptop';
+  ```
+* **PyMongo :**
+  ```python
+  products = db.products.find({"type": "laptop"})
+  ```
+
+### 2. Rechercher un produit par texte (Nom, Marque, Type)
+* **SQL :**
+  ```sql
+  SELECT * FROM products 
+  WHERE name LIKE '%HP%' OR brand LIKE '%HP%' OR type LIKE '%HP%';
+  ```
+* **PyMongo :**
+  ```python
+  regex = {"$regex": "HP", "$options": "i"} # "i" pour insensible à la casse
+  products = db.products.find({
+      "$or": [
+          {"name": regex},
+          {"brand": regex},
+          {"type": regex}
+      ]
+  })
+  ```
+
+### 3. Compter dynamiquement si une case est occupée
+* **SQL (Via jointure) :**
+  ```sql
+  SELECT COUNT(*) FROM products WHERE case_id = 'B1';
+  ```
+* **PyMongo :**
+  ```python
+  count = db.products.count_documents({"case_id": "B1"})
+  is_occupied = count > 0
+  ```
+
+### 4. Assigner un produit à une nouvelle case
+* **SQL :**
+  ```sql
+  UPDATE products SET case_id = 'B2' WHERE product_id = 'laptop_001';
+  INSERT INTO assignments (product_id, case_id, assigned_at, status) 
+  VALUES ('laptop_001', 'B2', datetime('now'), 'active');
+  ```
+* **PyMongo :**
+  ```python
+  db.products.update_one(
+      {"product_id": "laptop_001"},
+      {"$set": {"case_id": "B2"}}
+  )
+  db.assignments.insert_one({
+      "product_id": "laptop_001",
+      "case_id": "B2",
+      "assigned_at": datetime.utcnow().isoformat(),
+      "status": "active"
+  })
+  ```
+
+---
+
+## 🛠️ Indexation pour les performances
+
+Pour garantir des lectures et recherches ultra-rapides en entrepôt industriel, les index MongoDB suivants sont créés automatiquement lors de la migration :
 
 ```python
-# db_migration.py
-import pandas as pd
-from sqlalchemy import create_engine
-import sys
+# Index uniques de clé primaire logique
+db.products.create_index('product_id', unique=True)
+db.cases.create_index('case_id', unique=True)
 
-DATABASE_URL = "postgresql://user:password@localhost/entrepot"
-
-def migrate_data():
-    # Charger le CSV final
-    df = pd.read_csv('data/processed/flipkart_310_mix_with_ids.csv')
-    
-    # Créer connexion
-    engine = create_engine(DATABASE_URL)
-    
-    # Insérer les produits
-    products_df = df[[
-        'product_id', 'name', 'brand', 'selling_price', 'mrp',
-        'discount', 'ratings', 'num_ratings', 'num_reviews',
-        'details', 'type', 'image_url'
-    ]].copy()
-    
-    products_df.to_sql('products', engine, if_exists='append', index=False)
-    
-    # Insérer les cases
-    cases = []
-    for row in ['A', 'B', 'C']:
-        for col in [1, 2, 3]:
-            cases.append({'case_id': f'{row}{col}', 'row_letter': row, 'column_num': col})
-    
-    cases_df = pd.DataFrame(cases)
-    cases_df.to_sql('cases', engine, if_exists='append', index=False)
-    
-    # Insérer les assignations
-    assignments_df = df[['product_id', 'case_id']].copy()
-    assignments_df['status'] = 'active'
-    assignments_df.to_sql('assignments', engine, if_exists='append', index=False)
-    
-    print(f"✅ Migré {len(df)} produits et {len(cases)} cases")
-
-if __name__ == '__main__':
-    migrate_data()
+# Index pour accélérer le filtrage et la recherche par case
+db.products.create_index('case_id')
+db.assignments.create_index('product_id')
+db.assignments.create_index('case_id')
+db.assignments.create_index('status')
 ```
-
-## Étape 3 : Requêtes Utiles
-
-```sql
--- Tous les produits d'une case
-SELECT p.*, a.assigned_at
-FROM products p
-JOIN assignments a ON p.product_id = a.product_id
-WHERE a.case_id = 'A1' AND a.status = 'active';
-
--- Produits par type et classe
-SELECT type, COUNT(*) as count
-FROM products
-WHERE type = 'laptop'
-GROUP BY type;
-
--- Cases vides
-SELECT c.case_id
-FROM cases c
-LEFT JOIN assignments a ON c.case_id = a.case_id AND a.status = 'active'
-WHERE a.assignment_id IS NULL;
-
--- Produits sans image
-SELECT product_id, name
-FROM products
-WHERE image_url IS NULL OR image_url = '';
-```
-
-## Étape 4 : API REST (FastAPI)
-
-```python
-# main.py
-from fastapi import FastAPI, HTTPException
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session, sessionmaker
-
-app = FastAPI()
-DATABASE_URL = "postgresql://user:password@localhost/entrepot"
-engine = create_engine(DATABASE_URL)
-SessionLocal = sessionmaker(bind=engine)
-
-@app.get("/products/{product_id}")
-def get_product(product_id: str):
-    with SessionLocal() as db:
-        product = db.query(Product).filter(Product.product_id == product_id).first()
-        if not product:
-            raise HTTPException(status_code=404, detail="Produit non trouvé")
-        return product
-
-@app.get("/cases/{case_id}")
-def get_case_content(case_id: str):
-    with SessionLocal() as db:
-        assignments = db.query(Product).join(Assignment)\
-            .filter(Assignment.case_id == case_id)\
-            .filter(Assignment.status == 'active').all()
-        return {"case_id": case_id, "products": assignments}
-
-@app.post("/assign/{product_id}/{case_id}")
-def assign_product(product_id: str, case_id: str):
-    with SessionLocal() as db:
-        # Déplacer ancien emplacement
-        old_assignment = db.query(Assignment)\
-            .filter(Assignment.product_id == product_id)\
-            .filter(Assignment.status == 'active').first()
-        
-        if old_assignment:
-            old_assignment.status = 'moved'
-            old_assignment.removed_at = datetime.now()
-        
-        # Créer nouvelle assignation
-        new_assignment = Assignment(product_id=product_id, case_id=case_id)
-        db.add(new_assignment)
-        db.commit()
-        
-        return {"status": "OK", "product_id": product_id, "case_id": case_id}
-```
-
-## Étape 5 : Tests
-
-```bash
-# Installez les dépendances
-pip install sqlalchemy psycopg2-binary fastapi uvicorn
-
-# Testez la migration
-python scripts/db_migration.py
-
-# Lancez l'API
-uvicorn main:app --reload
-```
-
-## Notes Importantes
-
-1. **Sauvegarde** : Faire un backup avant migration
-2. **Encodage** : Assurer que la DB est en UTF-8
-3. **Contraintes** : `product_id` et `case_id` sont uniques
-4. **Historique** : `assignments` garde trace des mouvements
-5. **Performance** : Ajouter des indices après migration
-
-## Prochaine Phase
-
-Une fois la DB en place :
-- Développer interface QR scanner
-- Implémenter Arduino LED feedback
-- Tester le système complet
